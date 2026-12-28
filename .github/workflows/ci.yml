@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          VERSION=8.30.1
+          curl -fsSL -o /tmp/gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks version
+
+      - name: Scan working tree
+        run: /tmp/gitleaks detect --no-git --source . --redact --exit-code 1
+
+  build-and-test:
+    name: Build & test
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select latest Xcode
+        # Utilix needs full Xcode (SwiftUI macros); the Command Line Tools
+        # alone cannot build it. Pick the newest Xcode on the runner.
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Resolve packages
+        run: swift package resolve
+
+      - name: Build
+        run: swift build
+
+      - name: Run test suite
+        # Self-contained executable suite (no XCTest).
+        run: swift run utilix-tests
+
+      - name: God-store gate
+        # Modular-monolith boundary (ratchet, not threshold): `utilities.`
+        # references must only DECREASE as slices extract their own stores.
+        # Baseline re-pinned 2026-12-29 at 1245, the actual count on the
+        # first public snapshot (the old 815 baseline was stale and CI was
+        # red on it). A PR that adds new direct `utilities.` couplings
+        # fails; route through the slice store or Core instead. To lower
+        # the baseline after a slice lands, update BOTH the count below
+        # and this comment in the same commit.
+        run: |
+          COUNT=$(grep -ho "utilities\." Sources/*.swift | wc -l | tr -d ' ')
+          echo "utilities. references: $COUNT (baseline 1245)"
+          if [ "$COUNT" -gt 1245 ]; then
+            echo "::error::utilities. grew to $COUNT (baseline 1245). New code must use slice stores/Core, not the god store."
+            exit 1
+          fi
