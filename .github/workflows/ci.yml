@@ -35,9 +35,10 @@ jobs:
 
   build-and-test:
     name: Build & test
-    # Pinned: macos-latest/macos-15 arm64 pools were capacity-starved on first run
-    # (job never acquired a runner, cancelled after 15 min, twice).
-    runs-on: macos-14
+    # Intel pool on purpose: the arm64 macOS pools (macos-latest,
+    # macos-15) were capacity-starved, jobs cancelled after 15 min
+    # queued with no runner (4 attempts, Dec 2026). macos-14 is retired.
+    runs-on: macos-26-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
