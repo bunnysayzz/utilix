@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>Utilix</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.utilix.menubar</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Utilix</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.70</string>
+    <key>CFBundleVersion</key>
+    <string>202611061454</string>
+
+    <!-- Sparkle auto-update: the feed is served from the PUBLIC community
+         repo (bunnysayzz/utilix root) because Sparkle fetches anonymously
+         and a private repo 404s. scripts/release.sh mirrors appcast.xml
+         there on every release, the private repo stays source of truth.
+         Updates are signed with the Utilix EdDSA key (private half in the
+         login keychain under account "ed25519").
+         SUAutomaticallyUpdate stays true: installs silently download
+         AND install updates, no opt-out in the UI (retired per-user keys
+         are cleared at launch, so every install updates).
+         Background cadence: 12h scheduled checks + one silent check at
+         launch; Sparkle-level default, the engine forces the same. -->
+    <key>SUFeedURL</key>
+    <string>https://raw.githubusercontent.com/bunnysayzz/utilix/main/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>sbR1ti8xhb35X33S7ABqU1SUlX/pGSr9DQlOL1Scdys=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>21600</integer>
+    <key>SUAutomaticallyUpdate</key>
+    <true/>
+    <key>CFBundleIconFile</key>
+    <string>Utilix.icns</string>
+    <key>CFBundleIconName</key>
+    <string>Utilix</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>LSMultipleInstancesProhibited</key>
+    <true/>
+    <!-- Menu-bar-only app (accessory policy). Required for two things: the
+         code already assumes it (restoreAccessoryPolicyAfterSettings returns
+         the app to accessory after Settings closes, and the palette takes key
+         as a non-activating panel without activating the app), and Apple's
+         guidance for an overlay that layers over another app's fullscreen
+         Space requires an accessory app (AppKit forums thread 826308). It was
+         missing, so the app ran as a regular app with a Dock icon and any
+         overlay summoned from a fullscreen Space could not composite over it.
+         Settings still promotes to .regular at runtime while it is open, which
+         is what gives it a Dock icon and an app menu for the duration. -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Utilix needs microphone access for voice features and system utilities.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Utilix needs camera access for QR code scanning and generation features.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Utilix needs to control system applications like Finder for trash management and system utilities.</string>
+    <key>NSSystemAdministrationUsageDescription</key>
+    <string>Utilix needs administrative access to manage system utilities, trash operations, and file management.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Utilix shows your upcoming meetings in the menu bar with one-click join links.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Utilix shows your upcoming meetings in the menu bar with one-click join links.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Utilix records short GIF captures of your screen when you ask it to.</string>
+    
+    <!-- LaunchPad and System Integration -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>CFBundleDisplayName</key>
+    <string>Utilix</string>
+    <key>CFBundleGetInfoString</key>
+    <string>Utilix 1.0.0, © 2026 Utilix. All your essential Mac utilities in one menu bar.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Utilix</string>
+    <key>LSHasLocalizedDisplayName</key>
+    <true/>
+    <key>LSArchitecturePriority</key>
+    <array>
+        <string>arm64</string>
+        <string>x86_64</string>
+    </array>
+    <key>LSRegisterURL</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>All Files</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Default</string>
+        </dict>
+    </array>
+
+    <!-- Deep links: utilix://open?pane=translate, routes to openPalette /
+         send buses via application(openURLs:). Single instance
+         (LSMultipleInstancesProhibited) guarantees one routing target. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.utilix.menubar</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>utilix</string>
+            </array>
+        </dict>
+    </array>
+
+    <!-- System Services: selected text / Finder files meet Utilix without
+         app-first. Handled in-process by ServicesProvider (no daemon, no
+         sandbox): text actions reuse TranslateSession/sendToTempNote,
+         file action reuses compressFile. -->
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Translate with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>translateSelection</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+            <key>NSReturnTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Add to Utilix Note</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>addSelectionToNote</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Compress with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>compressFiles</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+                <string>public.file-url</string>
+            </array>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.image</string>
+                <string>com.adobe.pdf</string>
+                <string>public.data</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Copy Paths with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>copyPOSIXPaths</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+                <string>public.file-url</string>
+            </array>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Open in Terminal with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>openInTerminal</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+                <string>public.file-url</string>
+            </array>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>New File Here with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>newFileHere</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+                <string>public.file-url</string>
+            </array>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Toggle Hidden Files with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>toggleHiddenFiles</string>
+            <key>NSPortName</key>
+            <string>Utilix</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+            </array>
+        </dict>
+    </array>
+    <!-- Donated activities (Shortcuts/Siri suggestions + Handoff-class
+         continuity): command runs + translations. No searchable index yet. -->
+    <key>NSUserActivityTypes</key>
+    <array>
+        <string>com.utilix.command</string>
+        <string>com.utilix.translate</string>
+    </array>
+</dict>
+</plist>

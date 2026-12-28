@@ -1,0 +1,58 @@
+# Build artifacts
+.build/
+.build-x86_64/
+DerivedData/
+DerivedData_x86/
+TestBuild/
+Utilix.app/
+Utilix-Development/
+Utilix-Production/
+build-release/
+*.dmg
+*.xcarchive
+__pycache__/
+
+# SQLite runtime files (WAL + journals live next to the DBs; DBs themselves
+# are user data under Application Support, never committed)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.db
+*.db-wal
+*.db-shm
+
+# Backups & editor state
+*.backup
+.lh/
+*.swp
+
+# Agent / editor local state
+.freebuff/
+.claude/settings.local.json
+
+# Local secrets (release AI key etc.) — NEVER committed.
+# release.sh auto-loads .env so plain ./scripts/release.sh is fully automatic.
+.env
+.env.local
+
+# Cloudflare Wrangler local state (login cache, deploy logs) — machine-local.
+.wrangler/
+
+# macOS
+.DS_Store
+
+# SwiftPM / Xcode user state
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+.commitmsg.tmp
+
+# Signing / secret material: never committed, in any form.
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+.env.*
+!.env.example

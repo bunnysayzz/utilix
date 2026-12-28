@@ -1,0 +1,16 @@
+# Gitleaks config: default rules, plus a narrow allowlist for two test
+# fixtures that contain deliberately fake JWTs (header {"alg":"HS256"},
+# subject "123") used to test the JWT decoder / smart-detect router.
+# They are not credentials. Keep this list as small as possible; do not
+# allowlist whole directories.
+title = "Utilix gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake JWT test fixtures (not credentials)"
+paths = [
+  '''Tests/UtilixTests/DevToolsAdvancedTests\.swift''',
+  '''Tests/UtilixTests/SmartDetectTests\.swift''',
+]

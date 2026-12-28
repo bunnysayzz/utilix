@@ -1,0 +1,16 @@
+workflows:
+  utilix-build-test:
+    name: Utilix build and test
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+    scripts:
+      - name: Swift version
+        script: swift --version
+      - name: Resolve packages
+        script: swift package resolve
+      - name: Build
+        script: swift build
+      - name: Run test suite
+        script: swift run utilix-tests

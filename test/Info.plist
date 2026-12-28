@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>UtilixTest</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.utilix.menubar.test</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Utilix Test</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>100</string>
+    <key>CFBundleIconFile</key>
+    <string>Utilix.icns</string>
+    <key>CFBundleIconName</key>
+    <string>Utilix</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <!-- Test copies must be allowed to run next to the installed main app. -->
+    <key>LSMultipleInstancesProhibited</key>
+    <false/>
+    <!-- Same menu-bar-only identity as the shipped app: a QA build that ran as
+         a regular app would not exercise the accessory-policy behaviour the
+         capture overlays depend on (fullscreen-Space presentation). -->
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSSupportsAutomaticGraphicsSwitching</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Utilix needs microphone access for voice features and system utilities.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Utilix needs camera access for QR code scanning and generation features.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Utilix needs to control system applications like Finder for trash management and system utilities.</string>
+    <key>NSSystemAdministrationUsageDescription</key>
+    <string>Utilix needs administrative access to manage system utilities, trash operations, and file management.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Utilix shows your upcoming meetings in the menu bar with one-click join links.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Utilix shows your upcoming meetings in the menu bar with one-click join links.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Utilix records short GIF captures of your screen when you ask it to.</string>
+
+    <!-- Parity with the production plist (test builds exercise the same
+         deep-link / Services / Spotlight-continuation paths): the ONLY
+         intentional differences are the test bundle id, UtilixTestBuild,
+         and LSMultipleInstancesProhibited=false. -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.utilix.menubar.test</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>utilix</string>
+            </array>
+        </dict>
+    </array>
+
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Translate with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>translateSelection</string>
+            <key>NSPortName</key>
+            <string>UtilixTest</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+            <key>NSReturnTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Add to Utilix Note</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>addSelectionToNote</string>
+            <key>NSPortName</key>
+            <string>UtilixTest</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSStringPboardType</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Compress with Utilix</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>compressFiles</string>
+            <key>NSPortName</key>
+            <string>UtilixTest</string>
+            <key>NSSendTypes</key>
+            <array>
+                <string>NSFilenamesPboardType</string>
+                <string>public.file-url</string>
+            </array>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.image</string>
+                <string>com.adobe.pdf</string>
+                <string>public.data</string>
+            </array>
+        </dict>
+    </array>
+    <key>NSUserActivityTypes</key>
+    <array>
+        <string>com.utilix.command</string>
+        <string>com.utilix.translate</string>
+    </array>
+
+    <!-- LaunchPad and System Integration -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>CFBundleDisplayName</key>
+    <string>Utilix Test</string>
+    <key>CFBundleGetInfoString</key>
+    <string>Utilix Test 1.0.0, isolated build for testing new features.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Utilix</string>
+    <key>LSHasLocalizedDisplayName</key>
+    <true/>
+    <key>LSArchitecturePriority</key>
+    <array>
+        <string>arm64</string>
+        <string>x86_64</string>
+    </array>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+
+    <!-- Marks this bundle as the test build: AppDelegate skips the permission
+         gates and the quit-and-reopen onboarding loop. -->
+    <key>UtilixTestBuild</key>
+    <true/>
+</dict>
+</plist>
