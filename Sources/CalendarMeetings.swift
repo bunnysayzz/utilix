@@ -229,9 +229,13 @@ enum CalendarMeetings {
         // "2:00–2:30 PM") when both ends share it.
         let suffixes = [formatter.amSymbol, formatter.pmSymbol].filter { !$0.isEmpty }
         for suffix in suffixes {
-            if startText.hasSuffix(" " + suffix), endText.hasSuffix(" " + suffix) {
-                let bare = String(startText.dropLast(suffix.count + 1))
-                return "\(bare)–\(endText)"
+            // The separator before AM/PM is not always a plain space
+            // (macOS 26 uses a narrow no-break space), so match the
+            // suffix itself and trim whatever whitespace precedes it.
+            if startText.hasSuffix(suffix), endText.hasSuffix(suffix) {
+                var bare = String(startText.dropLast(suffix.count))
+                while let last = bare.last, last.isWhitespace { bare.removeLast() }
+                if !bare.isEmpty { return "\(bare)–\(endText)" }
             }
         }
         return "\(startText)–\(endText)"

@@ -8,6 +8,16 @@ import Foundation
 // clobber fresh state or resurrect deleted data.
 func runPersistencePipelineTests() {
 
+    // Poll instead of one fixed sleep: on a loaded CI runner the 0.02s
+    // debounce timer can fire well after a 0.1s sleep, which made these
+    // read as "nothing ran". Assertions below are unchanged.
+    func waitUntil(_ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+    }
+
     T.run("same-key schedule coalesces, only the last runs") {
         let pipe = PersistencePipeline(label: "test.coalesce", delay: 0.02)
         let lock = NSLock()
@@ -18,7 +28,7 @@ func runPersistencePipelineTests() {
         pipe.drain()
         // drain waits for queued work; the debounce timer may still be
         // pending — wait it out, then drain again to join the survivor.
-        Thread.sleep(forTimeInterval: 0.1)
+        waitUntil { lock.lock(); defer { lock.unlock() }; return !ran.isEmpty }
         pipe.drain()
         lock.lock(); defer { lock.unlock() }
         T.expectEqual(ran, [3])
@@ -73,7 +83,7 @@ func runPersistencePipelineTests() {
         var ran: Set<String> = []
         pipe.schedule(key: "a") { lock.lock(); ran.insert("a"); lock.unlock() }
         pipe.schedule(key: "b") { lock.lock(); ran.insert("b"); lock.unlock() }
-        Thread.sleep(forTimeInterval: 0.1)
+        waitUntil { lock.lock(); defer { lock.unlock() }; return ran.count == 2 }
         pipe.drain()
         lock.lock(); defer { lock.unlock() }
         T.expectEqual(ran, ["a", "b"])
