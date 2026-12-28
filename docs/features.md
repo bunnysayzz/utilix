@@ -42,7 +42,7 @@ file pickers, a ⌘K action menu, undo toast, and an AI page beside Search
 ## AI Chat (optional API) + Web AI (default, no key)
 - Web AI: ChatGPT, Gemini, Grok & more inside the app — on by default
 - API assistant with tools (system info, files, network), streaming responses
-- Bring your own API key (70+ providers supported); keys stay in the macOS keychain
+- Bring your own API key (70+ providers supported); keys are stored encrypted in a local database (not the macOS Keychain; see `../SECURITY.md`)
 - AI Settings tab: provider, model, temperature, autonomy per tool (Always/Ask/Never)
 
 ## App Behavior

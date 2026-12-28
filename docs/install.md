@@ -62,7 +62,7 @@ feature runs; manage everything live in **Settings → Permissions**:
 
 - **Web AI** (ChatGPT, Gemini, Grok, …) works immediately — no key needed.
 - **API chat** needs your own provider key: Settings → AI Settings → Add key
-  (stored in the macOS keychain).
+  (stored encrypted locally; see `../SECURITY.md`).
 - Everything else lives on your Mac (`~/Library/Application Support/Utilix`).
   Uninstall anytime: quit, delete the app, optionally remove its preferences
   and support folder.

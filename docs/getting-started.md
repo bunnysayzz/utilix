@@ -21,7 +21,7 @@ See the full walkthrough: [`install.md`](install.md). Short version:
 - 22 utilities are already on; only Calendar stays opt-in. Desktop Switch
   needs explicit enabling (its row is always visible).
 - Web AI works immediately, no key needed. API chat needs your provider key
-  (Settings → AI Settings → Add key, stored in the keychain).
+  (Settings → AI Settings → Add key; stored encrypted locally, see `../SECURITY.md`).
 - Utilix registers launch-at-login on first install (Settings → General)
   and updates itself silently in the background.
 - Open Settings → Permissions to see live grant status: Accessibility,

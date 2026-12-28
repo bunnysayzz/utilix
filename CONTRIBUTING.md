@@ -1,35 +1,83 @@
-# Contributing to Utilix (Community Repo)
+# Contributing to Utilix
 
-Thanks for your interest in contributing! This repository contains community documentation, issue templates, and binary releases of Utilix. The application source code is closed‑source and not part of this repo.
+Thanks for your interest. Utilix is source-available under the PolyForm
+Noncommercial License 1.0.0 (see `LICENSE.md`), so please read the
+contribution grant below before opening a pull request.
 
-## How You Can Help
-- Report bugs using the provided issue templates
-- Request features and improvements
-- Improve documentation (README, usage tips, FAQs)
-- Help triage and reproduce reported issues
+## Contribution grant (CLA-lite)
 
-## Scope of Pull Requests
-- Documentation only (Markdown, images, GitHub workflows/templates)
-- No application source code
-- Do not submit reverse‑engineered or decompiled code
+By opening a pull request or otherwise submitting a contribution, you grant
+the maintainer (MD Azharuddin) a perpetual, worldwide, royalty-free right
+to use, modify, and relicense your contribution, including under commercial
+terms, as part of Utilix. You keep your own copyright and may use your
+contribution elsewhere however you like. This grant is what lets the
+project offer commercial licenses alongside the noncommercial public
+license; without it, merged contributions would block that. If you cannot
+agree to this, please open an issue to discuss instead of a PR.
 
-## Issue Reports
-- Use the Bug Report template and fill in all fields
-- Include macOS version, chip (Intel/Apple Silicon), and Utilix version
-- Provide steps to reproduce and expected vs actual behavior
-- Add screenshots or logs if helpful
+Only submit code you wrote or have the right to submit under these terms.
+Do not paste in code from other projects unless its license allows it and
+you note the source and license in the PR.
 
-## Feature Requests
-- Use the Feature Request template
-- Describe the problem, the proposed solution, and alternatives considered
+## Building and testing
 
-## Style
-- Keep docs concise, user‑focused, and accessible
-- Prefer American English spelling
-- Use Markdown headings and lists for scannability
+You need a Mac with full Xcode installed and selected; the Command Line
+Tools alone cannot build Utilix (SwiftUI macros).
 
-## Security
-- Please do not disclose vulnerabilities publicly. See `SECURITY.md` for reporting instructions.
+```bash
+swift build
+swift run utilix-tests
+```
 
-## Code of Conduct
-- By participating, you agree to follow our `CODE_OF_CONDUCT.md`. 
+The test suite is a plain executable, not XCTest. It must pass before and
+after your change; add tests for behavior you change, in the matching file
+under `Tests/UtilixTests/`.
+
+For a runnable test app:
+
+```bash
+UTILIX_ALLOW_ADHOC=1 ./scripts/package_release.sh <version>
+# or, for iterating with stable permission grants:
+./test/run_test.sh
+```
+
+Official releases are signed on the maintainer's Mac only. PRs should not
+try to add release signing, notarization, or update-feed publishing to CI.
+
+## Secrets
+
+Never commit secrets: no API keys, tokens, certificates, `.p12`/`.pem`/
+`.key` files, or `.env` files. CI runs a gitleaks scan; run it locally
+before pushing if you touched scripts or config:
+
+```bash
+gitleaks detect --no-git --source .
+```
+
+Test fixtures must use obviously fake values and generic paths
+(`/Users/example/...`), never real names, emails, or machine paths.
+
+## Pull requests
+
+- Keep changes small and focused; one topic per PR.
+- Say what changed and how you tested it (`swift run utilix-tests` output
+  is enough for most changes).
+- Match the surrounding code style. Comments explain why, not what.
+- The CI god-store gate counts `utilities.` references in `Sources/*.swift`
+  and only ratchets down. If your change adds new direct couplings, route
+  through a slice store or Core instead; do not raise the baseline to make
+  CI pass.
+- Docs changes go in `docs/`; keep feature descriptions and privacy
+  wording accurate. In particular, never claim data "never leaves the
+  Mac" or that keys are "stored in the Keychain"; see `SECURITY.md` for
+  the honest wording.
+
+## Issues
+
+Use the bug report / feature request templates. Include macOS version,
+chip (Intel/Apple Silicon), and Utilix version. For security issues, follow
+`SECURITY.md` instead of opening a public issue.
+
+## Code of conduct
+
+By participating, you agree to follow `CODE_OF_CONDUCT.md`.

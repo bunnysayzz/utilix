@@ -8,4 +8,4 @@ Welcome! This folder gathers community-focused docs.
   - Improve documentation in `docs/`
   - Share feedback and ideas in issues
 
-Note: The Utilix app is closed‑source; please do not submit source code. 
+Note: Utilix is source-available under PolyForm Noncommercial 1.0.0 (see `../LICENSE.md`). Commercial use needs prior written permission.

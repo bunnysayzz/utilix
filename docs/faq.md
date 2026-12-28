@@ -1,10 +1,10 @@
 # FAQ
 
 ## Is Utilix open-source?
-No. The app is closed‑source. This community repo hosts docs, releases, and issues only.
+Utilix is source-available, not OSI open source. The source is in this repo under the PolyForm Noncommercial License 1.0.0: personal and other noncommercial use is allowed, commercial use needs prior written permission. See `../LICENSE.md`.
 
 ## Where is my data stored?
-Locally on your Mac (`~/Library/Application Support/Utilix`). Clipboard history, snippets, notes, and preferences are not sent to servers. The optional API Chat sends only what you type to the provider you configured, using your own API key (stored in the macOS keychain, never in files). Web AI loads provider websites you visit — like using them in a browser.
+Locally on your Mac (`~/Library/Application Support/Utilix`). Utilix is local-first: clipboard history, snippets, notes, and preferences stay on your Mac unless you use a feature that talks to a provider. AI chat, Translate, and Web AI send what you give them (and, with your approval, tool results such as clipboard content) to the provider you chose, using your own API key where applicable. API keys are stored encrypted in a local database, not in the macOS Keychain; see `../SECURITY.md`. Web AI loads provider websites you choose to visit, like using them in a browser.
 
 ## Does Utilix auto-update?
 Yes — silently. New versions download, verify by signature, install, and relaunch on their own. After each update, the palette shows a What's New banner once. Or download any version from GitHub Releases or [itch.io](https://bunnysayzz.itch.io/utilix).
