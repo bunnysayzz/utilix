@@ -1,0 +1,151 @@
+name: Release (CI draft)
+
+# Lane A from RELEASING.md: a test build only. No secrets, ad-hoc signed,
+# draft release, appcast.xml never touched. Official releases are Lane B,
+# built and signed on the maintainer's Mac with scripts/release.sh.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, e.g. 1.0.71 or 0.0.0-test.1 (leading v optional)"
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-draft:
+    name: Build draft DMG
+    # Same Intel pool as CI (see ci.yml). package_release.sh builds both
+    # slices with explicit --triple values, so the host arch does not matter.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve and validate version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="$GITHUB_REF_NAME"
+          fi
+          VERSION="${VERSION#v}"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::invalid version '$VERSION' (want e.g. 1.0.71 or 0.0.0-test.1)"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION (tag v$VERSION)"
+
+      - name: Refuse to clobber an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          if IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$IS_DRAFT" = "true" ]; then
+              echo "::error::a draft release for $TAG already exists, delete it first if you want a rebuild"
+            else
+              echo "::error::a published release for $TAG already exists, refusing to touch it"
+            fi
+            exit 1
+          fi
+          echo "No existing release for $TAG"
+
+      - name: Select latest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          echo "Selecting $LATEST"
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Run test suite
+        run: swift run utilix-tests
+
+      - name: Package universal DMG (ad-hoc, plain)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          UTILIX_ALLOW_ADHOC: "1"
+          UTILIX_STYLED_DMG: "0"
+          UTILIX_ALLOW_ANY_SDK: "1"
+          UTILIX_REQUIRE_UNIVERSAL: "1"
+        run: ./scripts/package_release.sh "$VERSION"
+
+      - name: Verify universal binary and checksum
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          ARCHS="$(lipo -archs build-release/Utilix.app/Contents/MacOS/Utilix)"
+          echo "archs: $ARCHS"
+          case " $ARCHS " in *" arm64 "*) ;; *) echo "::error::missing arm64 slice"; exit 1;; esac
+          case " $ARCHS " in *" x86_64 "*) ;; *) echo "::error::missing x86_64 slice"; exit 1;; esac
+          cd build-release
+          shasum -a 256 "Utilix-$VERSION.dmg" > "Utilix-$VERSION.dmg.sha256"
+          cat "Utilix-$VERSION.dmg.sha256"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: utilix-${{ steps.ver.outputs.version }}-ci-dmg
+          path: |
+            build-release/Utilix-${{ steps.ver.outputs.version }}.dmg
+            build-release/Utilix-${{ steps.ver.outputs.version }}.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: build-release/Utilix-${{ steps.ver.outputs.version }}.dmg
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          cat > /tmp/draft-notes.md <<'EOF'
+          > **CI test build, not an official release.**
+          > This DMG was built in GitHub Actions and is ad-hoc signed and
+          > not notarized. Gatekeeper will warn on first launch, and macOS
+          > permission grants (Accessibility, Screen Recording) will not
+          > carry over from an official install, expect to re-grant them.
+          > This is not an official Sparkle update and appcast.xml was not
+          > touched, so installed copies will never be offered this build.
+          > The official download is the latest published release, built
+          > and signed on the maintainer's Mac (see RELEASING.md).
+
+          EOF
+          ARGS=(--draft --generate-notes --title "Utilix $VERSION (CI draft)"
+                --notes-file /tmp/draft-notes.md)
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            ARGS+=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$TAG" \
+            "build-release/Utilix-$VERSION.dmg" \
+            "build-release/Utilix-$VERSION.dmg.sha256" \
+            "${ARGS[@]}"

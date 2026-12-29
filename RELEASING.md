@@ -7,16 +7,21 @@ never leave the maintainer's Mac, and CI never holds them.
 
 ## Lane A: CI draft build (test only)
 
-A GitHub Actions release workflow (being added alongside this document,
-described here as designed) builds a test DMG in CI:
+The GitHub Actions workflow `.github/workflows/release.yml` builds a
+test DMG in CI:
 
 - Trigger: pushing a `v*` tag, or running the workflow manually
-  (`workflow_dispatch`).
+  (`workflow_dispatch`) with a version input, for example `1.0.71` or
+  a clearly-test version like `0.0.0-test.1`.
 - It uses **no secrets**. There is no signing identity and no Sparkle
-  key in CI, by design.
-- It builds the Universal app, packages an **ad-hoc signed** DMG,
-  computes a SHA256 checksum for it, and attaches both to a **draft**
-  GitHub release.
+  key in CI, by design. The only token is the built-in `GITHUB_TOKEN`.
+- It runs the test suite, builds the Universal app (arm64 + x86_64,
+  verified with `lipo`), packages an **ad-hoc signed** DMG, computes a
+  SHA256 checksum for it, records a build-provenance attestation for
+  the DMG, and attaches DMG plus checksum to a **draft** GitHub
+  release whose notes start with a plain warning that it is a CI test
+  build. It refuses to run if a release for that tag already exists,
+  so a published release can never be clobbered from this lane.
 - It **never touches `appcast.xml`**, the Sparkle feed installed apps
   poll. Nothing built in CI can reach existing users as an update.
 - A draft from this lane is **not an official release**. It is for
