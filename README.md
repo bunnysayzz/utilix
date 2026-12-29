@@ -123,6 +123,14 @@ provider websites you choose to visit inside the app, with persistent
 sessions, like a browser. If you never open those features, nothing is sent
 to any AI provider. The update check contacts GitHub for `appcast.xml`.
 
+One more thing leaves your Mac by default: once a day the app sends an
+anonymous usage pulse (a random install ID, the app version, and your Mac
+type) so installs and active users can be counted. The server stores only a
+hash of the ID, never the ID itself, and never your IP address or any of
+your content. Turn it off any time in Settings, About, Privacy. Sending
+feedback from inside the app also includes that same random ID, only when
+you press Send.
+
 API keys are stored encrypted (AES-GCM) in a local database on your Mac.
 They are **not** stored in the macOS Keychain. What that does and does not
 protect against is spelled out in [`SECURITY.md`](SECURITY.md).

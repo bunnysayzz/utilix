@@ -65,8 +65,10 @@ capability. Stated plainly so you can decide:
   to end sessions.
 - **Privacy.** Utilix is local-first: clipboard history, snippets, notes,
   and preferences stay on your Mac unless you use AI chat, Translate, or
-  Web AI, which send what you give them to the provider you chose. See the
-  README privacy section.
+  Web AI, which send what you give them to the provider you chose. By
+  default the app also sends one anonymous usage pulse a day (random
+  install ID, app version, Mac type; only a hash is stored server-side).
+  Turn it off in Settings, About, Privacy. See the README privacy section.
 
 ## Secrets in this repository
 
