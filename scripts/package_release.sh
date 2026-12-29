@@ -268,7 +268,10 @@ fi
 # AppleEvents callers rely on. No --deep: Sparkle.framework ships pre-signed
 # and must never be re-sealed.
 SIGN_IDENTITY="${UTILIX_SIGN_IDENTITY:-Utilix Local Signing}"
-SIGN_HASH="$(security find-certificate -Z -c "$SIGN_IDENTITY" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | awk '/SHA-1 hash/{print $3; exit}')"
+# || true: on a CI runner there is no login keychain item (or no keychain
+# file at all), security exits nonzero, and pipefail + set -e would kill
+# the script silently before the ad-hoc branch below ever runs.
+SIGN_HASH="$(security find-certificate -Z -c "$SIGN_IDENTITY" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | awk '/SHA-1 hash/{print $3; exit}' || true)"
 if [ -n "$SIGN_HASH" ]; then
     codesign --force --sign "$SIGN_HASH" --timestamp=none --entitlements Utilix.entitlements "$APP"
     log "Signed with stable identity \"$SIGN_IDENTITY\", user permissions survive this update"
