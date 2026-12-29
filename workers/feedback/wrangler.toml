@@ -1,0 +1,36 @@
+name = "utilix-feedback"
+main = "worker.js"
+compatibility_date = "2026-09-17"
+
+# In-app bug report + feature request intake for Utilix.
+# Endpoint: POST {worker-url}/report (anonymous, no API key baked into the
+# app — a shipped secret is extractable). Abuse is handled by payload
+# validation + KV rate limiting + length caps, not by auth.
+#
+# Deploy (owner only, secrets never touch the repo):
+#   cd workers/feedback
+#   npx wrangler kv namespace create FEEDBACK_RL   # spaces, not colon
+#   # paste the printed id below
+#   npx wrangler secret put DASHBOARD_PASSWORD      # /dash basic-auth password
+#   npx wrangler secret put GITHUB_TOKEN            # fine-grained PAT:
+#                                                   # bunnysayzz/utilix only,
+#                                                   # Issues read+write
+#   npx wrangler deploy
+# The app ships with only the worker URL (FeedbackReporter.endpointHost);
+# the token lives in Cloudflare's encrypted secrets store (env.GITHUB_TOKEN).
+
+[[kv_namespaces]]
+binding = "FEEDBACK_RL"
+id = "6bd2842583f446d1b4fe80f0c6b160c6"
+
+# Anonymous usage pulses: POST /pulse writes one row per install per UTC
+# day; /dash and the weekly rollup read them.
+[[d1_databases]]
+binding = "utilix_pulses"
+database_name = "utilix-pulses"
+database_id = "d98a42e5-bae9-484d-8b7d-a146863afd52"
+
+# Weekly retention: fold day-rows older than 60d into monthly_rollups,
+# then prune (see scheduled() in worker.js).
+[triggers]
+crons = ["0 3 * * 1"]
