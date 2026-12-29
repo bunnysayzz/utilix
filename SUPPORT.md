@@ -3,9 +3,9 @@
 If you need help with Utilix:
 
 ## Self-Help
-- Read `docs/getting-started.md` for installation and setup
-- Check `docs/permissions.md` and `docs/troubleshooting.md`
-- Review `docs/faq.md`
+- Read [`docs/getting-started.md`](docs/getting-started.md) for installation and setup
+- Check [`docs/permissions.md`](docs/permissions.md) and [`docs/troubleshooting.md`](docs/troubleshooting.md)
+- Review [`docs/faq.md`](docs/faq.md)
 
 ## Report an Issue
 - Use the Bug Report template in the Issues tab
@@ -16,8 +16,8 @@ If you need help with Utilix:
 - Open a Feature Request issue explaining the problem and desired outcome
 
 ## Security
-- Do not open public issues for vulnerabilities. See `SECURITY.md` for private reporting instructions.
+- Do not open public issues for vulnerabilities. See [`SECURITY.md`](SECURITY.md) for private reporting instructions.
 
 ## Contact
-- Website: https://bunnysayzz.itch.io/utilix
+- Releases: https://github.com/bunnysayzz/utilix/releases/latest
 - Email: stfuazzo@gmail.com 

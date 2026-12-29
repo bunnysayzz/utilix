@@ -1,13 +1,54 @@
-# Utilix
+<p align="center">
+  <img src="Sources/Resources/UtilixAppIcon.png" alt="Utilix icon" width="128">
+</p>
 
-Utilix is a lightweight macOS menu bar app that bundles everyday utilities
-into one place: a ⌘Space command palette, a menu-bar dropdown, and a
-right-click status menu, with Web AI built in (no API key needed), optional
-API chat (bring your own key), and automatic updates.
+<h1 align="center">Utilix</h1>
+
+<p align="center">
+  A lightweight macOS menu-bar app: one command palette for 25+ everyday
+  utilities, from clipboard history and OCR to window snap and AI chat.
+</p>
+
+<p align="center">
+  <a href="https://github.com/bunnysayzz/utilix/actions/workflows/ci.yml"><img src="https://github.com/bunnysayzz/utilix/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/bunnysayzz/utilix/releases/latest"><img src="https://img.shields.io/github/v/release/bunnysayzz/utilix" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS-13%2B-black?logo=apple" alt="macOS 13 or later">
+  <img src="https://img.shields.io/badge/Universal-Apple%20Silicon%20%2B%20Intel-blue" alt="Universal: Apple Silicon and Intel">
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/source--available-PolyForm%20Noncommercial-orange" alt="Source-available: PolyForm Noncommercial"></a>
+</p>
+
+Utilix bundles everyday utilities into one place: a ⌘Space command
+palette, a menu-bar dropdown, and a right-click status menu, with Web AI
+built in (no API key needed), optional API chat (bring your own key), and
+automatic updates.
 
 This repository holds the app source, the documentation, and the releases.
 Utilix is **source-available**, not OSI open source: see
 [License](#license) below.
+
+## Download
+
+**[Download the latest release](https://github.com/bunnysayzz/utilix/releases/latest)**
+
+- **Requires macOS 13 or later.**
+- One **Universal** build for Apple Silicon and Intel Macs.
+- Each release ships a `.dmg` plus an Install Guide PDF beside it.
+
+### Install
+
+1. Download the latest `.dmg` from the
+   [latest release](https://github.com/bunnysayzz/utilix/releases/latest).
+2. Open the `.dmg` and drag Utilix to `Applications`.
+3. Double-click Utilix. macOS blocks the first launch ("Not Opened")
+   because Utilix is directly distributed and not notarized: click **Done**
+   (not Move to Bin), open **System Settings → Privacy & Security**, click
+   **Open Anyway** next to the Utilix notice, launch again, confirm
+   **Open Anyway**, and approve with Touch ID or password. One time only.
+4. Full walkthrough with screenshots: [`docs/install.md`](docs/install.md).
+
+Updates are automatic and silent: new versions download, verify by
+signature (Sparkle EdDSA), install, and relaunch on their own. There is
+currently no opt-out toggle; see [`SECURITY.md`](SECURITY.md).
 
 ## Features
 
@@ -42,31 +83,23 @@ never prompts for calendar access uninvited).
 
 ![Command palette with utilities](assets/screenshots/palette.png)
 
+*The ⌘Space command palette: search commands, apps, and settings from anywhere.*
+
 ![AI chat](assets/screenshots/ai-chat.png)
+
+*AI chat with tools, using your own API key.*
 
 ![Web AI, provider sites in-app, no API key](assets/screenshots/web-ai.png)
 
+*Web AI: provider sites inside the app, no API key needed.*
+
 ![Menu-bar dropdown](assets/screenshots/popover.png)
+
+*The menu-bar dropdown with the everyday utilities.*
 
 ![Preferences](assets/screenshots/preferences.png)
 
-## Install
-
-1. Download the latest `.dmg` from this repository's Releases page (one
-   Universal build for Apple Silicon and Intel), or get it on
-   [itch.io](https://bunnysayzz.itch.io/utilix). Each release also ships an
-   Install Guide PDF beside the DMG.
-2. Open the `.dmg` and drag Utilix to `Applications`.
-3. Double-click Utilix. macOS blocks the first launch ("Not Opened")
-   because Utilix is directly distributed and not notarized: click **Done**
-   (not Move to Bin), open **System Settings → Privacy & Security**, click
-   **Open Anyway** next to the Utilix notice, launch again, confirm
-   **Open Anyway**, and approve with Touch ID or password. One time only.
-4. Full walkthrough with screenshots: [`docs/install.md`](docs/install.md).
-
-Updates are automatic and silent: new versions download, verify by
-signature (Sparkle EdDSA), install, and relaunch on their own. There is
-currently no opt-out toggle; see [`SECURITY.md`](SECURITY.md).
+*Preferences: utilities, shortcuts, permissions, and AI settings in one place.*
 
 ## Permissions
 
@@ -122,7 +155,8 @@ self-signed certificate in your login keychain.
 Official releases are built and signed on the maintainer's Mac only, by
 design: the signing identity and the Sparkle update key never leave that
 machine, so a build from this source cannot produce an official update.
-That is intentional, not a missing CI step.
+That is intentional, not a missing CI step. See
+[`RELEASING.md`](RELEASING.md).
 
 ## License
 

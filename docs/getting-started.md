@@ -1,9 +1,8 @@
 # Getting Started
 
 ## Download
-- Go to the [GitHub Releases page](https://github.com/bunnysayzz/utilix/releases) and download the latest `.dmg`
-  (one Universal build for Apple Silicon and Intel), or visit
-  [itch.io](https://bunnysayzz.itch.io/utilix).
+- Go to the [latest release](https://github.com/bunnysayzz/utilix/releases/latest) and download the `.dmg`
+  (one Universal build for Apple Silicon and Intel, macOS 13 or later).
 - Each release also attaches an **Install Guide PDF** — the illustrated
   version of the steps below.
 

@@ -7,7 +7,7 @@ Utilix is source-available, not OSI open source. The source is in this repo unde
 Locally on your Mac (`~/Library/Application Support/Utilix`). Utilix is local-first: clipboard history, snippets, notes, and preferences stay on your Mac unless you use a feature that talks to a provider. AI chat, Translate, and Web AI send what you give them (and, with your approval, tool results such as clipboard content) to the provider you chose, using your own API key where applicable. API keys are stored encrypted in a local database, not in the macOS Keychain; see `../SECURITY.md`. Web AI loads provider websites you choose to visit, like using them in a browser.
 
 ## Does Utilix auto-update?
-Yes — silently. New versions download, verify by signature, install, and relaunch on their own. After each update, the palette shows a What's New banner once. Or download any version from GitHub Releases or [itch.io](https://bunnysayzz.itch.io/utilix).
+Yes — silently. New versions download, verify by signature, install, and relaunch on their own. After each update, the palette shows a What's New banner once. Or download any version from [GitHub Releases](https://github.com/bunnysayzz/utilix/releases).
 
 ## What permissions are required?
 None at launch. Accessibility (snap, snippets, shortcuts, automation) and Screen Recording (OCR, GIF) are asked on first use; Calendars on first calendar open; Notifications on first delivery; Full Disk Access must be flipped manually (macOS offers no prompt). See `permissions.md`.

@@ -6,8 +6,8 @@ same steps illustrated.
 
 ## 1. Download and drag-install
 
-Download the latest `.dmg` from the [Releases page](https://github.com/bunnysayzz/utilix/releases)
-(or [itch.io](https://bunnysayzz.itch.io/utilix)), open it, and **drag
+Download the latest `.dmg` from the [latest release](https://github.com/bunnysayzz/utilix/releases/latest)
+(macOS 13 or later, one Universal build), open it, and **drag
 Utilix into Applications**. Never run it from inside the disk image.
 Eject the disk image afterwards.
 
