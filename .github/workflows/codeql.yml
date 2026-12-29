@@ -6,6 +6,7 @@ on:
   pull_request:
   schedule:
     - cron: "17 3 * * 1"
+  workflow_dispatch:
 
 concurrency:
   group: codeql-${{ github.ref }}
@@ -20,7 +21,10 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Swift's traced build on the Intel pool can pass an hour when other
+    # macOS jobs contend for runners (run 52466144963 was cancelled at
+    # the old 60 minute cap). Give it room instead of going red.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
