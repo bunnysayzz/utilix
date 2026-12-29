@@ -137,6 +137,7 @@ runScreenshotDeliveryTests()
 runScreenshotDestinationTests()
 runPipelineContractTests()
 runPaneRampTests()
+runUsagePulseTests()
 
 T.summarizeAndExit()
 #else

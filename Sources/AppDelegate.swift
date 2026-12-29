@@ -276,6 +276,11 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
         // bug-report tail starts here on every launch.
         AppLog.append("launch \(UtilixVersion.short)")
 
+        // Anonymous usage pulse (installs + DAU + versions, random ID only):
+        // fire-and-forget, once per UTC day, silent on every failure path.
+        // Opt out in Settings, About, Privacy.
+        UsagePulse.maybePulse()
+
         // Local diagnostics (audit S10): MetricKit reports crashes and hangs on
         // the system's schedule; without a subscriber those reports went
         // nowhere and a user had nothing to hand back. Collection is local

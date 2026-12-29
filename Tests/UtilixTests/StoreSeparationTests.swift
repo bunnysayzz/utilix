@@ -238,10 +238,15 @@ func runStoreSeparationTests() {
                     "utilix.paletteFavorites", "utilix_snippet_excluded_apps",
                     "utilix_pomodoro_focus_minutes",
                     "aiTemperature", "aiCachedProviders",
-                    "utilix.paletteWidth", "utilix.paletteAnimateOpenClose"] {
+                    "utilix.paletteWidth", "utilix.paletteAnimateOpenClose",
+                    "utilix.lastPulseDay"] {
             T.expect(PersistenceService.resettableEphemeralKeys.contains(key),
                      "resettable misses live key: \(key)")
         }
+        // The pulse opt-out is a privacy choice, not ephemeral state: a
+        // Settings reset must never silently re-enable counting.
+        T.expectFalse(PersistenceService.resettableEphemeralKeys.contains(UsagePulse.enabledKey),
+                      "reset must spare the pulse opt-out")
         // Purging retired keys is a one-way migration: the app must never
         // re-allowlist them, and nothing may write them.
         for key in PersistenceService.retiredKeys {
@@ -268,7 +273,6 @@ func runStoreSeparationTests() {
         }
         // Running twice is a no-op (safe on every launch).
         PersistenceService.purgeRetiredKeys(defaults: suite)
-        T.expectNil(suite.object(forKey: "utilix.pulseEnabled"))
         suite.removePersistentDomain(forName: "UtilixTestRetiredKeys")
     }
 

@@ -112,9 +112,14 @@ final class PersistenceService {
         "aiWebChatPreload",
         // Per-tool autonomy dial (Always/Ask/Never overrides)
         "utilix.toolAutonomy",
-        // Anonymous feedback install ID (random UUID, sent only on
-        // explicit Send; Tier-3 anonymous counter, never identity).
+        // Anonymous feedback install ID (random UUID, sent with feedback
+        // and with the daily usage pulse; Tier-3 anonymous counter, never
+        // identity).
         "utilix.feedbackInstallID",
+        // Anonymous usage pulse: opt-out flag (allowlisted but NEVER
+        // reset, a Settings reset must not silently re-enable counting)
+        // + last-pinged UTC day marker (resettable date, not a choice).
+        "utilix.pulseEnabled", "utilix.lastPulseDay",
         // Focus toggle shortcut name (user-renamable; missing = default,
         // so fresh installs write nothing). Survives resets: a choice, not
         // ephemeral state.
@@ -161,9 +166,6 @@ final class PersistenceService {
     /// audit reports. Pinned by test, never re-added to the allowlist, never
     /// written again.
     static let retiredKeys = [
-        // Anonymous usage counts (removed outright: no counter, no endpoint,
-        // no About toggle).
-        "utilix.pulseEnabled", "utilix.lastPulseDay",
         // Scroll capture's automatic/manual mode: the drag handle replaced both
         // (the page follows the user's drag, release keeps it). The mode switch
         // exists again under the new key `utilix.screenshot.scrollPageForMe`;
@@ -382,6 +384,7 @@ final class PersistenceService {
         "utilix.translate.history",
         "utilix.paletteWidth", "utilix.paletteAnimateOpenClose",
         "utilix.feedbackInstallID",
+        "utilix.lastPulseDay",
         "utilix.worldClockZones",
         "utilix.screenshot.lastRect", "utilix.screenshot.saveAction",
         "utilix.screenshot.saveFolder", "utilix.screenshot.askEachTime",

@@ -792,6 +792,28 @@ struct AboutTab: View {
 
             diagnosticsSection
 
+            // Anonymous usage counts: installs + daily opens + version, tied
+            // to a random ID. No personal data. Opt-out, default ON; the
+            // choice survives Settings resets.
+            PrefSectionHeader(
+                title: "Privacy",
+                subtitle: "What gets counted, and the switch to stop it"
+            )
+            PrefCard {
+                PrefRow(icon: "chart.bar",
+                        title: "Anonymous Usage Counts",
+                        subtitle: "Daily opens + app version, random ID only") {
+                    Toggle("", isOn: Binding(
+                        get: { UsagePulse.isEnabled() },
+                        set: { UsagePulse.setEnabled($0) }
+                    ))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+                    .accessibilityLabel("Anonymous usage counts")
+                    .accessibilityHint("Counts daily opens and app version under a random ID. Off sends nothing.")
+                }
+            }
+
             // Your Data (moved from General: backup, restore, and erases
             // describe this install's data lifecycle, so they live with
             // updates, privacy, and notes under About).
