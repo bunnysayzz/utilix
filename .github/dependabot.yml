@@ -1,0 +1,30 @@
+# Weekly dependency update PRs. Minor and patch bumps are grouped into
+# one PR per ecosystem so they do not flood the repo; major bumps still
+# arrive on their own for a proper look.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - ci
+    groups:
+      actions-minor-patch:
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: swift
+    directory: /
+    schedule:
+      interval: weekly
+    labels:
+      - dependencies
+      - swift
+    groups:
+      swift-minor-patch:
+        update-types:
+          - minor
+          - patch

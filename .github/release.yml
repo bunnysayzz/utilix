@@ -1,0 +1,26 @@
+# Categories for GitHub's generated release notes.
+# Labels decide the section; anything unlabeled lands in Other.
+# Bot-authored PRs (dependabot bumps etc.) are kept out of the notes.
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot[bot]
+      - github-actions[bot]
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Fixes
+      labels:
+        - bug
+        - fix
+    - title: Docs
+      labels:
+        - documentation
+        - docs
+    - title: Other
+      labels:
+        - "*"
