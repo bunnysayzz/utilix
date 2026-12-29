@@ -126,8 +126,10 @@ fi
 fi # [ "${UTILIX_STYLED_DMG:-0}" = "1" ], end of styled-only prerequisites
 
 # --- 1. Release builds: universal (arm64 + x86_64 via lipo) ------------------
-# No Xcode on this machine by design (CLT only): SwiftPM cross-compiles the
-# Intel slice with --triple + the CLT SDK (swiftc -target works; only
+# No Xcode on this machine by design (CLT only): SwiftPM cross-compiles
+# both slices with explicit --triple values + the CLT SDK, so the result
+# does not depend on the host arch (an Intel CI runner must not produce
+# two x86_64 slices). swiftc -target works; only
 # libswiftCompatibilityPacks warns, harmlessly). Both slices are fused with
 # lipo, exactly like the old xcodebuild path did.
 if [ -z "${SDKROOT:-}" ]; then
@@ -147,9 +149,9 @@ if [ "${UTILIX_ALLOW_ANY_SDK:-0}" != "1" ] && [[ "${SDKROOT:-}" != *"MacOSX26.5.
     exit 1
 fi
 log "Building Utilix $VERSION ($BUILD_NUMBER)"
-# Parallel arch lanes: arm64 (native, .build) and x86_64 (cross,
-# .build-x86_64) touch disjoint build dirs, so they run side by side on
-# separate cores instead of serially. One `swift package resolve` up front
+# Parallel arch lanes: arm64 (.build-arm64) and x86_64 (.build-x86_64),
+# both built with an explicit --triple, touch disjoint build dirs, so
+# they run side by side on separate cores instead of serially. One `swift package resolve` up front
 # so the lanes never concurrent-fetch. Measured on this Mac (2 perf cores):
 # serial 135s -> parallel 105s wall (both lanes green, universal binary,
 # zero errors). Rosetta fallback + UTILIX_REQUIRE_UNIVERSAL semantics
@@ -157,20 +159,20 @@ log "Building Utilix $VERSION ($BUILD_NUMBER)"
 log "Resolving packages once (lanes must never concurrent-fetch)"
 swift package resolve > /tmp/utilix-resolve-build.log 2>&1 \
     || { echo "error: swift package resolve failed (see /tmp/utilix-resolve-build.log)" >&2; exit 1; }
-ARM64_BIN=".build/release/Utilix"
+ARM64_BIN=".build-arm64/release/Utilix"
 X86_64_BIN=".build-x86_64/release/Utilix"
 if [ "${UTILIX_PARALLEL_ARCH:-1}" = "1" ]; then
     log "Building arm64 + x86_64 slices in parallel"
-    swift build -c release > /tmp/utilix-arm64-build.log 2>&1 &
+    swift build -c release --triple arm64-apple-macosx --build-path .build-arm64 > /tmp/utilix-arm64-build.log 2>&1 &
     ARM64_PID=$!
     swift build -c release --triple x86_64-apple-macosx --build-path .build-x86_64 > /tmp/utilix-x86_64-build.log 2>&1 &
     X86_64_PID=$!
     ARM64_OK=0; X86_64_OK=0
     wait $ARM64_PID && ARM64_OK=1 || warn "arm64 slice failed (see /tmp/utilix-arm64-build.log)"
-    wait $X86_64_PID && X86_64_OK=1 || warn "x86_64 cross-compile failed (see /tmp/utilix-x86_64-build.log), shipping arm64 only"
+    wait $X86_64_PID && X86_64_OK=1 || warn "x86_64 slice failed (see /tmp/utilix-x86_64-build.log), continuing without it"
 else
-    log "Building arm64 slice (native)"
-    if swift build -c release > /tmp/utilix-arm64-build.log 2>&1; then
+    log "Building arm64 slice"
+    if swift build -c release --triple arm64-apple-macosx --build-path .build-arm64 > /tmp/utilix-arm64-build.log 2>&1; then
         ARM64_OK=1
     else
         ARM64_OK=0
@@ -183,7 +185,7 @@ else
         X86_64_OK=1
     else
         X86_64_OK=0
-        warn "x86_64 cross-compile failed (see /tmp/utilix-x86_64-build.log), shipping arm64 only"
+        warn "x86_64 slice failed (see /tmp/utilix-x86_64-build.log), continuing without it"
     fi
 fi
 if [ "$ARM64_OK" != "1" ] || [ ! -f "$ARM64_BIN" ]; then
@@ -195,6 +197,9 @@ UNIVERSAL_BIN="$ARM64_BIN"
 if [ "${X86_64_OK:-0}" = "1" ] && [ -f "$X86_64_BIN" ]; then
     UNIVERSAL_BIN="/tmp/utilix-Utilix-universal-$$"
     lipo -create "$ARM64_BIN" "$X86_64_BIN" -output "$UNIVERSAL_BIN"
+    ARCHS="$(lipo -archs "$UNIVERSAL_BIN")"
+    case " $ARCHS " in *" arm64 "*) ;; *) echo "error: universal binary missing arm64 slice (archs: $ARCHS)" >&2; exit 1;; esac
+    case " $ARCHS " in *" x86_64 "*) ;; *) echo "error: universal binary missing x86_64 slice (archs: $ARCHS)" >&2; exit 1;; esac
     log "Universal binary: $(lipo -info "$UNIVERSAL_BIN" | sed 's/^.*: //')"
 else
     warn "Intel Macs still run via Rosetta 2; set UTILIX_REQUIRE_UNIVERSAL=1 to fail loudly instead"
@@ -212,7 +217,7 @@ cp "$UNIVERSAL_BIN" "$APP/Contents/MacOS/Utilix"
 [ "$UNIVERSAL_BIN" != "$ARM64_BIN" ] && rm -f "$UNIVERSAL_BIN"
 chmod +x "$APP/Contents/MacOS/Utilix"
 
-SPARKLE_FRAMEWORK="$(find .build/artifacts -iname 'Sparkle.framework' -path '*macos*' 2>/dev/null | head -1)"
+SPARKLE_FRAMEWORK="$(find .build/artifacts .build-arm64/artifacts .build-x86_64/artifacts -iname 'Sparkle.framework' -path '*macos*' 2>/dev/null | head -1 || true)"
 if [ -z "$SPARKLE_FRAMEWORK" ]; then
     echo "error: Sparkle.framework not found, run 'swift package resolve'." >&2
     exit 1

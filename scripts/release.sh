@@ -42,9 +42,6 @@
 # locally and from GitHub Actions is built identically.
 #   UTILIX_SKIP_TESTS=1  skip the pre-release test gate (not recommended).
 #   UTILIX_AI_NOTES=0    force raw git-log notes even when .env has a key.
-#   itch.io mirror (step 12, fail-open): BUTLER_API_KEY + ITCH_CHANNEL in the
-#     gitignored .env. Either missing (or butler missing) skips the mirror
-#     with a loud note; the release still ships everywhere else.
 set -euo pipefail
 
 if [ $# -gt 1 ]; then
@@ -744,84 +741,6 @@ if [ "$EDGE_OK" != "1" ]; then
     warn "  curl -s $PUBLIC_FEED_URL | grep -oE 'shortVersionString=\"[0-9.]+\"' | head -n 3"
 fi
 
-# --- 12. Mirror static files to itch.io via butler -------------------------
-# Replaces the manual dashboard upload. Two single-file pushes (DMG to the
-# main channel, guide to the "-guide" channel) staged under STATIC names
-# (Utilix.dmg + Utilix-Install-Guide.pdf): same name every release, so each
-# push replaces the last and the page never accumulates versioned corpses.
-# The version still shows on the page via --userversion (build label), just
-# not in the filenames. butler reads auth straight from BUTLER_API_KEY, no
-# login step (butler manual, pushing.html). --if-changed makes re-runs safe.
-# Runs in BACKGROUND alongside the CDN verify above (needs only DMG+GUIDE,
-# independent of the feed): logs stay clean by capturing butler's output,
-# the join before the summary replays failures loudly.
-# Fail-open by design: itch is a mirror, GitHub + Sparkle are the source of
-# truth, so a missing binary/key/channel or a push error warns loudly but
-# never fails the release. No channel is ever guessed: pushing to a wrong
-# name would CREATE a stray slot on the page, so the step runs only with an
-# explicit ITCH_CHANNEL (discover it once via:
-# BUTLER_API_KEY=… butler status bunnysayzz/utilix).
-# butler itself is NOT brew-installable (brew's `butler` is an unrelated
-# Mac app): fetch the CLI from https://broth.itch.zone/butler/
-# darwin-arm64/LATEST/archive/default into /opt/homebrew/bin/butler.
-# Secrets: BUTLER_API_KEY + ITCH_CHANNEL come from the gitignored .env
-# (auto-sourced near the top, never printed). Nothing here echoes them.
-log "Mirroring itch.io downloads in background (joins before summary)"
-ITCH_SKIP=""
-if ! command -v butler >/dev/null 2>&1; then
-    ITCH_SKIP="butler CLI not installed (see step 12 comment for the download URL)"
-elif [ -z "${BUTLER_API_KEY:-}" ]; then
-    ITCH_SKIP="BUTLER_API_KEY not in .env"
-elif [ -z "${ITCH_CHANNEL:-}" ]; then
-    ITCH_SKIP="ITCH_CHANNEL not in .env (discover via: BUTLER_API_KEY=… butler status bunnysayzz/utilix)"
-fi
-ITCH_PID=""
-if [ -n "$ITCH_SKIP" ]; then
-    warn "itch.io mirror skipped ($ITCH_SKIP)"
-    warn "The page still serves the previous release until a run with both set."
-    ITCH_RESULT="skipped ($ITCH_SKIP)"
-else
-    ITCH_RC_FILE="$(mktemp /tmp/utilix-itch-rc.XXXXXX)"
-    ITCH_OUT_FILE="$(mktemp /tmp/utilix-itch-log.XXXXXX)"
-    (
-        RESULT="push FAILED (page still serves the previous release)"
-        # Static staging names (version lives in --userversion, not the
-        # filenames): identical names every run, so each push replaces.
-        ITCH_STAGE="$(mktemp -d /tmp/utilix-itch-stage.XXXXXX)"
-        if cp "$DMG" "$ITCH_STAGE/Utilix.dmg" && cp "$GUIDE" "$ITCH_STAGE/Utilix-Install-Guide.pdf" \
-        && BUTLER_API_KEY="$BUTLER_API_KEY" butler push "$ITCH_STAGE/Utilix.dmg" \
-                "bunnysayzz/utilix:$ITCH_CHANNEL" \
-                --userversion "$VERSION" --if-changed >"$ITCH_OUT_FILE" 2>&1 \
-        && BUTLER_API_KEY="$BUTLER_API_KEY" butler push "$ITCH_STAGE/Utilix-Install-Guide.pdf" \
-                "bunnysayzz/utilix:${ITCH_CHANNEL}-guide" \
-                --userversion "$VERSION" --if-changed >>"$ITCH_OUT_FILE" 2>&1; then
-            RESULT="updated"
-        fi
-        rm -rf "$ITCH_STAGE"
-        echo "$RESULT" > "$ITCH_RC_FILE"
-    ) &
-    ITCH_PID=$!
-fi
-
-# --- 12b. Join the background itch push ------------------------------------
-# Sits right before the summary so the release never waits on itch except
-# here (and only for as long as the upload itself takes). An early exit
-# (die) above leaves the push running detached — harmless, it either lands
-# (fail-open mirror) or fails alone.
-if [ -n "${ITCH_PID:-}" ]; then
-    wait "$ITCH_PID" || true
-    ITCH_RESULT="$(cat "$ITCH_RC_FILE" 2>/dev/null || echo "push FAILED (no result recorded)")"
-    rm -f "$ITCH_RC_FILE"
-    if [ "$ITCH_RESULT" = "updated" ]; then
-        log "itch.io mirror updated: https://bunnysayzz.itch.io/utilix (static files, version in label)"
-    else
-        warn "itch.io push failed (GitHub + Sparkle already shipped):"
-        tail -n 15 "$ITCH_OUT_FILE" 2>/dev/null >&2 || true
-        warn "upload $DMG + $GUIDE via the dashboard or re-run a future release."
-    fi
-    rm -f "$ITCH_OUT_FILE"
-fi
-
 # Temp files die with the EXIT trap (on_exit, set near the top), no rm here.
 
 # Non-intrusive proof: the installed app binary must be byte-identical to
@@ -856,5 +775,4 @@ else
     echo "Notes:   raw draft (AI lane off or flaked)"
 fi
 echo "Update path: feed valid, asset live ($DMG_LENGTH bytes), built app points at feed"
-echo "itch.io: ${ITCH_RESULT:-unknown}"
 echo "/Applications: untouched"

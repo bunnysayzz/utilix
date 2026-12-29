@@ -55,8 +55,7 @@ MAX_BANNER_LEN = 60
 # defining it). Matched case-insensitively against the finished bullet; a
 # hit drops the bullet (defense in depth: the prompt bans them too, this
 # catches the model when it disobeys). Keep this list to internals a Mac
-# user would never say: user words like "keychain", "update", or "itch.io"
-# stay legal.
+# user would never say: user words like "keychain" or "update" stay legal.
 BANNED_TERMS = (
     "bring-here", "summon", "collectionbehavior", "movetoactivespace",
     "fullscreenauxiliary", "activation policy", "singleton", "appkit",
@@ -170,8 +169,8 @@ def call_ai(version, subjects):
         "'Fix Settings swiping Spaces open + bring-here summon' becomes "
         "'Settings now opens on the desktop you are using' and "
         "'Opening Settings again brings it to you instead of closing it'. "
-        "'Auto-push DMG + guide to itch.io on every release' becomes "
-        "'New versions now appear on itch.io automatically'. "
+        "'Auto-upload the DMG on every release' becomes "
+        "'New versions now appear for download automatically'. "
         "Anti-example (NEVER write like this): 'The bring-here summon now "
         "appears correctly when you call it'. "
         "Also pick the 1-3 most user-visible items as banner entries with an "
