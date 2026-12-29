@@ -86,6 +86,15 @@ jobs:
       - name: Run test suite
         run: swift run utilix-tests
 
+      - name: Free disk space before packaging
+        # Three SwiftPM build dirs (debug + two release slices) can fill
+        # the runner disk. The debug dir is done with; package_release.sh
+        # re-resolves packages into a fresh .build.
+        run: |
+          df -h / | tail -n 1
+          rm -rf .build
+          df -h / | tail -n 1
+
       - name: Package universal DMG (ad-hoc, plain)
         env:
           VERSION: ${{ steps.ver.outputs.version }}

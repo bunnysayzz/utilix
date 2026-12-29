@@ -313,7 +313,10 @@ if [ "${UTILIX_STYLED_DMG:-0}" != "1" ]; then
     # Applications symlink in an update DMG would confuse exactly nobody but
     # help nobody either. First-time users install from the public Releases
     # page DMG, which SHOULD be styled (run once with UTILIX_STYLED_DMG=1).
-    if ! hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -ov -format UDZO "$DMG" \
+    # Explicit size with headroom: hdiutil's own estimate came up short on
+    # a CI runner ("No space left on device" copying Sparkle.framework).
+    STAGE_MB="$(du -sm "$STAGE" | awk '{print $1}')"
+    if ! hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -ov -format UDZO -size "$((STAGE_MB + 64))m" "$DMG" \
         > /tmp/utilix-dmg-create.log 2>&1; then
         echo "error: plain DMG create failed (see /tmp/utilix-dmg-create.log)" >&2
         tail -n 5 /tmp/utilix-dmg-create.log >&2 || true
