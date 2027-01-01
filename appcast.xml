@@ -6,10 +6,44 @@
     <description>Update feed for Utilix, an all-in-one menu bar utility for macOS.</description>
     <language>en</language>
     
-  <item><title>Version 1.0.70</title><pubDate>Fri, 06 Nov 2026 09:31:09 +0000</pubDate><description><![CDATA[## What's new in 1.0.70<br/>
+  <item><title>Version 1.0.71</title><pubDate>Fri, 01 Jan 2027 17:22:33 +0000</pubDate><description><![CDATA[## What's new in 1.0.71<br/>
 <br/>
-- Mac Vision: add full-screen capture mode<br/>
-- Mac Vision fullscreen: move capture-mode enum to top level]]></description><sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/bunnysayzz/utilix/releases/download/v1.0.70/Utilix-1.0.70.dmg" type="application/octet-stream" sparkle:version="202611061454" sparkle:shortVersionString="1.0.70" sparkle:edSignature="OqoP92sGVvY34iZWdXGWnE2BEc3ChtU+bPbanneIqkAZn968W+joZklonUqyWMB8pzoFo008rF45hhI0QdB8DQ==" length="18751324" /></item><item><title>Version 1.0.69</title><pubDate>Fri, 06 Nov 2026 04:57:36 +0000</pubDate><description>## What's new in 1.0.69&lt;br/&gt;
+- Add Utilix source code snapshot<br/>
+- Add licence, readme and contributor docs<br/>
+- Add CI workflow<br/>
+- Pin CI to macos-15 runner<br/>
+- Pin CI to macos-14 runner<br/>
+- Use macos-26-intel CI runner<br/>
+- Polish README and drop itch links from docs<br/>
+- Rewrite RELEASING and add release and dependabot config<br/>
+- Fix stale assets readme, docs index and roadmap<br/>
+- dashboard update active users<br/>
+- add feedback worker code<br/>
+- update privacy notes<br/>
+- Build both arch slices explicitly and drop itch mirror<br/>
+- Add CI draft release workflow, CodeQL, and harden CI<br/>
+- Fix ad-hoc packaging on runners without a login keychain<br/>
+- Size the plain DMG explicitly and free runner disk<br/>
+- Give Swift CodeQL room to finish on the Intel pool<br/>
+- fix paste into focused field<br/>
+- clean paste warning<br/>
+- add official release workflow<br/>
+- add codemagic release script<br/>
+- add codemagic release workflow<br/>
+- codemagic is the release route<br/>
+- skip ocr e2e where vision cannot run<br/>
+- skip ocr e2e where vision cannot run<br/>
+- require github ci green before release<br/>
+- wait only on test and ui checks<br/>
+- ocr proof from build and test check<br/>
+- latest check run wins<br/>
+- fix dummy binary path<br/>
+- install ds-store for dmg check<br/>
+- dmg hide list breaks on ci macs<br/>
+- install guide without screenshots]]></description><sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/bunnysayzz/utilix/releases/download/v1.0.71/Utilix-1.0.71.dmg" type="application/octet-stream" sparkle:version="202701011714" sparkle:shortVersionString="1.0.71" sparkle:edSignature="t6sZgI7RUkiXeH11Mm8ZQFgHH3/tx4qZtUQWKWfQaLqtV7YpTk8yHFBi7bVYlm4sODYsMBwPDRLsKsPQciCXCw==" length="24654848" /></item><item><title>Version 1.0.70</title><pubDate>Fri, 06 Nov 2026 09:31:09 +0000</pubDate><description>## What's new in 1.0.70&lt;br/&gt;
+&lt;br/&gt;
+- Mac Vision: add full-screen capture mode&lt;br/&gt;
+- Mac Vision fullscreen: move capture-mode enum to top level</description><sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion><enclosure url="https://github.com/bunnysayzz/utilix/releases/download/v1.0.70/Utilix-1.0.70.dmg" type="application/octet-stream" sparkle:version="202611061454" sparkle:shortVersionString="1.0.70" sparkle:edSignature="OqoP92sGVvY34iZWdXGWnE2BEc3ChtU+bPbanneIqkAZn968W+joZklonUqyWMB8pzoFo008rF45hhI0QdB8DQ==" length="18751324" /></item><item><title>Version 1.0.69</title><pubDate>Fri, 06 Nov 2026 04:57:36 +0000</pubDate><description>## What's new in 1.0.69&lt;br/&gt;
 &lt;br/&gt;
 - Add Codemagic build and test workflow&lt;br/&gt;
 - Add Codemagic auto-release workflow and SDK escape hatch&lt;br/&gt;
