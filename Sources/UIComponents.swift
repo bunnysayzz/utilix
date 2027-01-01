@@ -832,6 +832,53 @@ struct UndoDeleteBanner: View {
     }
 }
 
+// MARK: - Paste Notice Banner
+/// Why the last clipboard/snippet pick copied instead of pasting
+/// (permission missing, Secure Input, target gone). The pick surfaces
+/// stay open on a blocked paste so this is seen, and it also rides
+/// into the next open after an async abort. Dismiss clears it; the
+/// next successful pick clears it too.
+struct PasteNoticeBanner: View {
+    @ObservedObject var store: Utilities
+
+    var body: some View {
+        if let notice = store.pasteNotice {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(UXColors.accentWarning)
+                Text(notice)
+                    .font(.system(size: 11))
+                    .foregroundColor(UXColors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    store.pasteNotice = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundColor(UXColors.textSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss paste notice")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: UXRadius.md)
+                    .fill(UXColors.surfaceElevated)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: UXRadius.md)
+                            .strokeBorder(UXColors.accentWarning.opacity(0.45), lineWidth: 1)
+                    )
+            )
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 // MARK: - Keycap Badge (adaptive)// Thin alias over the shared `KeycapView` renderer with the adaptive
 // treatment, so preferences and the palette can never drift apart again.
 struct KeycapBadge: View {

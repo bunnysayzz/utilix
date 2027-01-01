@@ -54,8 +54,12 @@ currently no opt-out toggle; see [`SECURITY.md`](SECURITY.md).
 
 - Command Palette (⌘Space): search commands, apps, and settings from anywhere
 - Keep Awake: prevent system sleep on demand (10 min / 30 min / 1 hour / forever)
-- Clipboard History: track and reuse clipboard entries (text, images, files, links)
-- Snippets: save reusable text and image snippets, expandable while typing
+- Clipboard History: track and reuse clipboard entries (text, images, files, links).
+  Picking an entry pastes it into the app you came from; Option+click or
+  Option+Enter copies only
+- Snippets: save reusable text and image snippets, expandable while typing.
+  Picking a snippet pastes it (tokens like {date} and {cursor} resolved);
+  Option+click copies only
 - QR Generator: create QR codes quickly (text, URL, Wi-Fi, vCard, events) + scan
 - File Compressor: compress images and PDFs from the menu bar
 - Batch Rename: rename files by pattern, with undo
@@ -105,7 +109,9 @@ never prompts for calendar access uninvited).
 
 Nothing is asked at launch. Each permission appears the first time its
 feature runs: Accessibility (window snap, snippets, shortcuts, auto-typing,
-Desktop Switch), Screen Recording (Mac Vision OCR, GIF recording),
+Desktop Switch, and pasting a picked clipboard item or snippet back into
+the app you came from, which posts a synthetic Cmd+V), Screen Recording
+(Mac Vision OCR, GIF recording),
 Calendars (opt-in), Notifications, and Full Disk Access (manual, via the
 in-app Fix button). Manage everything in Settings → Permissions. See
 [`docs/permissions.md`](docs/permissions.md).

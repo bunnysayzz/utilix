@@ -144,8 +144,11 @@ struct ContentView: View {
             .padding(.horizontal, UXSpacing.lg)
             .padding(.vertical, UXSpacing.sm)
             .background(Color(NSColor.controlBackgroundColor))
-            
+
             Divider()
+
+            // Why the last pick copied instead of pasting, when it did.
+            PasteNoticeBanner(store: utilities)
 
             // Filter field, only when there is enough to filter
             if UtilitySection.displayOrder.filter({ utilities.isUtilityEnabled($0) }).count > 6 {
@@ -300,12 +303,13 @@ struct UtilityRowView: View {
             DispatchQueue.main.async { [weak popover] in
                 popover?.performClose(nil)
                 CommandPaletteController.shared?.openPalette(
-                    at: route.0, createSnippet: route.1, editingSnippetID: route.2)
+                    at: route.0, createSnippet: route.1, editingSnippetID: route.2,
+                    keepCapturedPasteTarget: true)
             }
             return
         }
         popover.performClose(nil)
-        CommandPaletteController.shared?.openPalette(at: section, createSnippet: createSnippet, editingSnippetID: editingSnippetID)
+        CommandPaletteController.shared?.openPalette(at: section, createSnippet: createSnippet, editingSnippetID: editingSnippetID, keepCapturedPasteTarget: true)
     }
     
     var body: some View {
@@ -543,7 +547,16 @@ struct UtilityRowView: View {
                             isCopied: copiedClipboardItem == item.id,
                             scale: utilities.textScaleFactor,
                             onCopy: {
-                                utilities.copyClipboardItem(item)
+                                // Pick = restore the item rich and paste
+                                // it into the app captured before the
+                                // popover opened. Option+click copies
+                                // only. Blocked pastes (permission,
+                                // Secure Input) keep the popover open
+                                // with the notice banner showing.
+                                let result = utilities.pasteClipboardPick(
+                                    item,
+                                    copyOnly: PasteBack.isCopyOnly(
+                                        modifiers: NSEvent.modifierFlags))
                                 copiedClipboardItem = item.id
 
                                 // Identity-guarded reset (R4): only clears
@@ -558,21 +571,23 @@ struct UtilityRowView: View {
                                     }
                                 }
 
-                                // For text-based items: copy already landed;
-                                // the paste gate pastes only into editable
-                                // focus (silently skips Finder/desktop).
-                                // Images/files are copy-only, a text Cmd+V
-                                // would clobber the rich payload restored.
-                                if item.payload == .text || item.payload == .rtf {
-                                    utilities.pasteToFocusedInput(item.text)
-                                }
-                                // Generation-guarded close (R4): skips when
-                                // the popover already closed and reopened
-                                // inside the 0.3s window (same item id).
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [copyGeneration] in
-                                    if popover.isShown, copiedClipboardItem == copyGeneration {
-                                        popover.performClose(nil)
+                                switch result {
+                                case .pasting:
+                                    // Close at once: the engine reactivates
+                                    // the target app and posts Cmd+V once
+                                    // it is frontmost, never into Utilix.
+                                    popover.performClose(nil)
+                                case .copiedOnly:
+                                    // Generation-guarded close (R4): skips
+                                    // when the popover already closed and
+                                    // reopened inside the 0.3s window.
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [copyGeneration] in
+                                        if popover.isShown, copiedClipboardItem == copyGeneration {
+                                            popover.performClose(nil)
+                                        }
                                     }
+                                case .blockedNotice:
+                                    break
                                 }
                             },
                             onTogglePin: { utilities.togglePin(item) }
@@ -659,7 +674,15 @@ struct UtilityRowView: View {
                             .layoutPriority(1)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                utilities.copySnippetToClipboard(snippet)
+                                // Pick = resolve tokens, copy, and paste
+                                // into the app captured before the
+                                // popover opened. Option+click copies
+                                // only; blocked pastes stay open with
+                                // the notice banner showing.
+                                let result = utilities.pasteSnippetPick(
+                                    snippet,
+                                    copyOnly: PasteBack.isCopyOnly(
+                                        modifiers: NSEvent.modifierFlags))
                                 copiedSnippetItem = snippet.id
 
                                 // Reset the copied state after 2 seconds
@@ -669,19 +692,20 @@ struct UtilityRowView: View {
                                     }
                                 }
 
-                                // For text-based snippets, paste directly
-                                if snippet.type == .text {
-                                    utilities.pasteToFocusedInput(snippet.content)
-                                }
-
-                                // Close popover after a short delay to allow pasting
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                switch result {
+                                case .pasting:
                                     popover.performClose(nil)
+                                case .copiedOnly:
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                        popover.performClose(nil)
+                                    }
+                                case .blockedNotice:
+                                    break
                                 }
                             }
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Copy snippet \(snippet.title)")
-                            .accessibilityHint("Copies and pastes into the focused app")
+                            .accessibilityLabel("Paste snippet \(snippet.title)")
+                            .accessibilityHint("Pastes into the app you came from. Option+click copies only")
                             .accessibilityAddTraits(.isButton)
 
                             Image(systemName: snippet.type.icon)
@@ -1593,12 +1617,20 @@ struct UtilityRowView: View {
             EmojiPickerPane(
                 utilities: utilities,
                 onPick: { char in
-                    utilities.copyToClipboard(char)
-                    utilities.pasteToFocusedInput(char)
-                    // Close popover after a short delay to allow pasting,
-                    // matching the clipboard/snippet rows.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    let result = utilities.pastePlainTextPick(
+                        char,
+                        copyOnly: PasteBack.isCopyOnly(
+                            modifiers: NSEvent.modifierFlags),
+                        addToHistory: true)
+                    switch result {
+                    case .pasting:
                         popover.performClose(nil)
+                    case .copiedOnly:
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                            popover.performClose(nil)
+                        }
+                    case .blockedNotice:
+                        break
                     }
                 },
                 compact: true

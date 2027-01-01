@@ -63,6 +63,14 @@ capability. Stated plainly so you can decide:
   provider sites you visit, like a browser profile. There is no
   sign-out-everywhere button yet; sign out on each site, or clear app data,
   to end sessions.
+- **Synthetic paste.** Picking a clipboard item or snippet pastes it
+  into the app you came from by posting a synthetic Cmd+V keystroke.
+  That needs the event-post access macOS lists under Accessibility.
+  Utilix checks before posting: without the access, or while Secure
+  Input is on (password fields, secure keyboard entry), it copies only
+  and tells you, and it never posts into a secure field. The picked
+  item stays on your clipboard either way, so a manual Cmd+V always
+  works. Option+click or Option+Enter copies without pasting.
 - **Privacy.** Utilix is local-first: clipboard history, snippets, notes,
   and preferences stay on your Mac unless you use AI chat, Translate, or
   Web AI, which send what you give them to the provider you chose. By
