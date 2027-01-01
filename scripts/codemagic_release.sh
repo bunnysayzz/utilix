@@ -98,8 +98,33 @@ open("Info.plist", "w").write(s)
 PY
 
 swift build
+
+# Vision OCR end-to-end tests cannot run on Codemagic's virtualised
+# Macs: VNRecognizeTextRequest accurate mode fails there with a
+# generic Vision error, while the same commit passes on GitHub's
+# macOS runners. So those 4 tests skip here ONLY after GitHub CI for
+# this exact commit is proven fully green, where they run for real.
+# Every other test runs here. No green GitHub CI, no release.
+echo "Waiting for GitHub CI green on $HEAD_SHA"
+for attempt in $(seq 1 40); do
+  CHECKS="$(gh_api GET "/repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" || echo '{}')"
+  STATE="$(printf '%s' "$CHECKS" | python3 -c "
+import json,sys
+runs=json.load(sys.stdin).get('check_runs',[])
+if not runs: print('none')
+elif any(r['status']!='completed' for r in runs): print('running')
+elif all(r['conclusion'] in ('success','skipped','neutral') for r in runs): print('green')
+else: print('red')
+")"
+  echo "GitHub checks for this commit: $STATE"
+  [ "$STATE" = "green" ] && break
+  [ "$STATE" = "red" ] && fail "GitHub CI is red on $HEAD_SHA, refusing to release"
+  sleep 30
+done
+[ "$STATE" = "green" ] || fail "GitHub CI not green on $HEAD_SHA in time, refusing to release"
+
 echo "Running real test suite, release gate"
-swift run utilix-tests
+UTILIX_SKIP_OCR_E2E=1 swift run utilix-tests
 
 # Import signing identity into a temporary keychain, always deleted.
 WORK="$(mktemp -d /tmp/utilix-release.XXXXXX)"
