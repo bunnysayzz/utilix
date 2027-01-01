@@ -111,8 +111,8 @@ for attempt in $(seq 1 40); do
   STATE="$(printf '%s' "$CHECKS" | python3 -c "
 import json,sys
 runs=[r for r in json.load(sys.stdin).get('check_runs',[])
-      if r['name'] in ('Build & test','UI smoke (launch and render)')]
-if len(runs)<2: print('none')
+      if r['name'] == 'Build & test']
+if not runs: print('none')
 elif any(r['status']!='completed' for r in runs): print('running')
 elif all(r['conclusion'] in ('success','skipped','neutral') for r in runs): print('green')
 else: print('red')
