@@ -366,6 +366,9 @@ class CommandPaletteController: NSObject, ObservableObject {
     /// step the panel opens unkeyed and the resign-hide trap kills it in the
     /// same tick (the "flashes then hides" report). One re-activate retry, a
     /// short resign-grace, then the caller decides (notification fallback).
+    /// This is the one deliberate activation left: showPalette captured the
+    /// paste target before it, and a pick reactivates that app before
+    /// posting Cmd+V, so paste-back still works from the showcase.
     /// Does NOT touch hideIsToggle gating, Space/display dismissal, or Esc.
     func showPaletteForUpdateShowcase() {
         showPalette()
@@ -403,7 +406,11 @@ class CommandPaletteController: NSObject, ObservableObject {
         return false
     }
     
-    func showPalette() {
+    /// `keepCapturedPasteTarget` is for chained shows (popover "Show
+    /// all", the translate hotkey) where an earlier surface already
+    /// captured the app to paste back into and Utilix may be frontmost
+    /// by the time the palette opens.
+    func showPalette(keepCapturedPasteTarget: Bool = false) {
         guard utilities.interfaceMode.isPaletteEnabled else {
             routeToMenuBar()
             return
@@ -413,18 +420,26 @@ class CommandPaletteController: NSObject, ObservableObject {
         // true with no window. Refusing here stranded the hotkey forever ,
         // proceed to show unless the window is genuinely up.
         if isVisible, panel?.isVisible == true {
-            panel?.makeKeyAndOrderFront(nil)
+            panel?.orderFrontRegardless()
+            panel?.makeKey()
             return
         }
-        
+
         // Create panel if needed (lazy initialization, only once)
         if panel == nil {
             createPanel()
         }
-        
+
+        // Remember who to paste/type back into BEFORE showing anything.
+        // The panel no longer activates the app, but chained surfaces
+        // (popover, showcase) do, and capture after the show races that
+        // activation and can record Utilix itself or a stale app.
+        utilities.autoTypingManager.captureTargetApp(
+            keepCapturedPasteTarget: keepCapturedPasteTarget)
+
         // DON'T reset mode, preserve AI/Search state across hide/show
         // DON'T recreate view, just show the existing panel
-        
+
         panel?.showAnimated()
         isVisible = true
         // An explicit show wins over everything pending: a scheduled
@@ -433,10 +448,6 @@ class CommandPaletteController: NSObject, ObservableObject {
         pendingAutoHide?.cancel()
         pendingAutoHide = nil
         panel?.hideIsToggle = false
-
-        // Remember who to type into: opening the palette steals focus, and
-        // at Start time it's too late to ask who's frontmost (it's us).
-        utilities.autoTypingManager.captureTargetApp()
 
         // Let the palette pages re-assert focus on the visible pane (the panel
         // hides via orderOut, which never re-fires SwiftUI onAppear).
@@ -525,6 +536,13 @@ class CommandPaletteController: NSObject, ObservableObject {
     /// the popover's popoverDidClose twin. Skipped while Settings, the menu,
     /// a utility window, or a modal owns the screen.
     private func yieldFocusIfIdle() {
+        // The palette normally never activated the app, so there is
+        // nothing to yield: ordering the panel out already returned key
+        // to the target app's field. Hiding an inactive app would only
+        // shuffle activation for no reason. Hide only when a surface
+        // that did activate us (showcase, popover chain) left us
+        // frontmost with nothing else up.
+        guard NSApp.isActive else { return }
         let othersUp = NSApplication.shared.windows.contains {
             $0.isVisible && !($0 is CommandPalettePanel)
         }
@@ -573,6 +591,12 @@ class CommandPaletteController: NSObject, ObservableObject {
         // background state, not the user leaving. The deferred panel check
         // applies the same grace (belt + suspenders, one tick each).
         if inShowcaseGrace() { return }
+        // The palette is non-activating, so the app resigning active is
+        // normal life (popover chain handing over, Settings closing),
+        // not the user leaving. Only a palette that also lost key is
+        // really dismissed; resignKey owns that path, this is the belt
+        // for a Cmd+Tab race where resignKey saw a stale state.
+        if panel?.isKeyWindow == true { return }
         hidePalette()
     }
     
@@ -650,7 +674,7 @@ class CommandPaletteController: NSObject, ObservableObject {
     /// dropdown uses this for “Show all clipboard”, “New Snippet”, QR generate
     /// etc., so those flows surface inside the palette instead of spawning
     /// separate small windows.
-    func openPalette(at section: UtilitySection, createSnippet: Bool = false, editingSnippetID: UUID? = nil) {
+    func openPalette(at section: UtilitySection, createSnippet: Bool = false, editingSnippetID: UUID? = nil, keepCapturedPasteTarget: Bool = false) {
         guard utilities.interfaceMode.isPaletteEnabled else {
             routeToMenuBar()
             return
@@ -659,7 +683,7 @@ class CommandPaletteController: NSObject, ObservableObject {
             createPanel()
         }
         if !isVisible {
-            showPalette()
+            showPalette(keepCapturedPasteTarget: keepCapturedPasteTarget)
         }
         currentMode = .search
         // Typed route (same name + userInfo shape as the legacy post, the
@@ -669,7 +693,11 @@ class CommandPaletteController: NSObject, ObservableObject {
             createSnippet: createSnippet,
             editingSnippetID: editingSnippetID
         )))
-        NSApp.activate(ignoringOtherApps: true)
+        // No NSApp.activate: the panel is non-activating on purpose, so
+        // the app the user came from keeps its focused field and picks
+        // can paste straight back into it. Just make sure we hold key.
+        panel?.orderFrontRegardless()
+        panel?.makeKey()
     }
 
     // MARK: - Public Accessors

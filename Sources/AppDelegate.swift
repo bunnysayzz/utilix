@@ -1816,7 +1816,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
                 session.error = "The vault is locked. Send a chat message once to unlock, or add a key in Settings → AI."
                 session.onComplete = nil
                 if utilities.interfaceMode.isPaletteEnabled {
-                    CommandPaletteController.shared?.openPalette(at: .translate)
+                    CommandPaletteController.shared?.openPalette(at: .translate, keepCapturedPasteTarget: true)
                 }
                 return
             }
@@ -1824,7 +1824,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
             session.error = nil
             session.onComplete = nil
             if utilities.interfaceMode.isPaletteEnabled {
-                CommandPaletteController.shared?.openPalette(at: .translate)
+                CommandPaletteController.shared?.openPalette(at: .translate, keepCapturedPasteTarget: true)
                 session.run(apiKey: APIKeyManager.shared.currentAPIKey,
                             provider: APIKeyManager.shared.currentProvider ?? .openAI)
             } else {
@@ -1848,7 +1848,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
                 trusted: AccessibilityPermission.isEffectivelyTrusted(),
                 pasteHint: "here")
             if utilities.interfaceMode.isPaletteEnabled {
-                CommandPaletteController.shared?.openPalette(at: .translate)
+                CommandPaletteController.shared?.openPalette(at: .translate, keepCapturedPasteTarget: true)
             }
         }
     }
@@ -1988,12 +1988,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
             // Hand focus back: showing the popover activated Utilix, and
             // dismissing it left us frontmost with no key window, stranding
             // the user's next keystroke. Yield only when no other Utilix
-            // surface (Settings, palette, utility window) is up.
+            // surface (Settings, palette, utility window) is up. Never
+            // while a pick paste is in flight: the paste engine is
+            // reactivating the target app itself, and hide(nil) racing
+            // that shuffle was part of the beep-and-no-paste bug. And
+            // never when we are not active: focus already handed back.
             let popoverWindow = self.popover.contentViewController?.view.window
             let otherSurfaceUp = NSApplication.shared.windows.contains {
                 $0.isVisible && $0 !== popoverWindow
             }
-            if !otherSurfaceUp {
+            if !otherSurfaceUp, NSApp.isActive, !PasteBackEngine.isPending {
                 NSApplication.shared.hide(nil)
             }
         }

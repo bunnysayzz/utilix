@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 
 // MARK: - Snippet Expansion Matcher (pure, unit-testable)
 // Decides whether a typed buffer ends with a snippet abbreviation as a
@@ -405,6 +406,11 @@ final class SnippetExpander: NSObject {
     private func performExpansion(snippet: Snippet, abbreviation: String, backspaceCount: Int? = nil) {
         guard !isExpanding,
               Date().timeIntervalSince(lastExpansionAt) > Self.expansionCooldown else { return }
+        // Secure Input (password field, secure keyboard entry) eats
+        // synthetic keys session-wide. The trigger monitor normally
+        // never sees keystrokes there, but if Secure Input turned on
+        // mid-buffer, refuse instead of backspacing into the void.
+        guard !IsSecureEventInputEnabled() else { return }
         // Honor per-app exclusions.
         if let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
            Self.isAppExcluded(front) {
