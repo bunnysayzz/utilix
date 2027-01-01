@@ -15,9 +15,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.71</string>
+    <string>1.0.72</string>
     <key>CFBundleVersion</key>
-    <string>202701011714</string>
+    <string>202701011911</string>
 
     <!-- Sparkle auto-update: the feed is served from the PUBLIC community
          repo (bunnysayzz/utilix root) because Sparkle fetches anonymously
