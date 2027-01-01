@@ -164,7 +164,7 @@ echo "Signing identity: Utilix Local Signing $SIGN_HASH"
 security find-certificate -c "Utilix Local Signing" -p "$KEYCHAIN" > "$WORK/cert.pem"
 security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$WORK/cert.pem" \
   || echo "note: add-trusted-cert refused, proving codesign directly"
-cp /bin/true "$WORK/dummy"
+cp /usr/bin/true "$WORK/dummy"
 codesign --force --sign "$SIGN_HASH" --keychain "$KEYCHAIN" --timestamp=none "$WORK/dummy" \
   || fail "codesign with Utilix Local Signing failed in CI keychain"
 codesign --verify --strict "$WORK/dummy" || fail "dummy codesign verify failed"
