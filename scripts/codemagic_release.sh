@@ -110,8 +110,9 @@ for attempt in $(seq 1 40); do
   CHECKS="$(gh_api GET "/repos/$REPO/commits/$HEAD_SHA/check-runs?per_page=100" || echo '{}')"
   STATE="$(printf '%s' "$CHECKS" | python3 -c "
 import json,sys
-runs=[r for r in json.load(sys.stdin).get('check_runs',[])
-      if r['name'] == 'Build & test']
+all_runs=[r for r in json.load(sys.stdin).get('check_runs',[])
+          if r['name'] == 'Build & test']
+runs=[max(all_runs, key=lambda r: r['id'])] if all_runs else []
 if not runs: print('none')
 elif any(r['status']!='completed' for r in runs): print('running')
 elif all(r['conclusion'] in ('success','skipped','neutral') for r in runs): print('green')
