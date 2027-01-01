@@ -57,6 +57,11 @@ def shot(name):
 
 
 def img_block(path, caption):
+    if not os.path.exists(path):
+        # Screenshots are not in the public repo. The guide still
+        # ships with the full text steps, just without that image.
+        print(f"note: install screenshot missing, text only: {path}")
+        return
     from PIL import Image as PILImage
     w, h = PILImage.open(path).size
     scale = min(IMG_W / w, IMG_MAX_H / h)
