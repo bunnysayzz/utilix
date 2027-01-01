@@ -35,18 +35,28 @@ func runPaletteToggleTests() {
         // System dialog took key but the app is still frontmost (chat Clear
         // All confirm): stay up. This was the toggle-off strand.
         T.expectFalse(PaletteDismiss.shouldHideOnResign(
-            appActive: true, hideIsToggle: false, isModal: false, stillVisible: true))
-        // Clicked out / Cmd+Tabbed away: dismiss.
+            appActive: true, ownWindowIsKey: true, hideIsToggle: false,
+            isModal: false, stillVisible: true))
+        // Non-activating palette, a menu/popover/dialog of ours took key
+        // while the app stayed inactive: stay up, the menu owns the beat.
+        T.expectFalse(PaletteDismiss.shouldHideOnResign(
+            appActive: false, ownWindowIsKey: true, hideIsToggle: false,
+            isModal: false, stillVisible: true))
+        // Clicked out / Cmd+Tabbed away: no Utilix window holds key.
         T.expect(PaletteDismiss.shouldHideOnResign(
-            appActive: false, hideIsToggle: false, isModal: false, stillVisible: true))
+            appActive: false, ownWindowIsKey: false, hideIsToggle: false,
+            isModal: false, stillVisible: true))
         // Programmatic hides and modal brackets own their lifecycle.
         T.expectFalse(PaletteDismiss.shouldHideOnResign(
-            appActive: false, hideIsToggle: true, isModal: false, stillVisible: true))
+            appActive: false, ownWindowIsKey: false, hideIsToggle: true,
+            isModal: false, stillVisible: true))
         T.expectFalse(PaletteDismiss.shouldHideOnResign(
-            appActive: false, hideIsToggle: false, isModal: true, stillVisible: true))
+            appActive: false, ownWindowIsKey: false, hideIsToggle: false,
+            isModal: true, stillVisible: true))
         // Already ordered out: nothing to do.
         T.expectFalse(PaletteDismiss.shouldHideOnResign(
-            appActive: false, hideIsToggle: false, isModal: false, stillVisible: false))
+            appActive: false, ownWindowIsKey: false, hideIsToggle: false,
+            isModal: false, stillVisible: false))
     }
 
     T.run("showcase gate: once per version, palette-on, real build, no modal") {

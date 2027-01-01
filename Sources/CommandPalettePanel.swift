@@ -73,8 +73,11 @@ class CommandPalettePanel: NSPanel {
         contentView?.layer?.borderColor = NSColor.white.withAlphaComponent(0.08).cgColor
     }
     
+    // Key so search typing works, never main: the palette borrows the
+    // keyboard without becoming the app's main window or activating the
+    // app, so the field the user was typing in keeps first responder.
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
+    override var canBecomeMain: Bool { false }
     
     // MARK: - Content
     /// Concrete `CommandPaletteView` (not `AnyView`-erased) so SwiftUI keeps
@@ -156,8 +159,13 @@ class CommandPalettePanel: NSPanel {
             alphaValue = 0
         }
 
-        makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Non-activating show (the Maccy pattern): order front and take
+        // key WITHOUT NSApp.activate. Activating here deactivated the
+        // app the user was typing in and lost its focused field, which
+        // is why picks beeped and pasted nowhere. The target app stays
+        // frontmost the whole time; closing hands key straight back.
+        orderFrontRegardless()
+        makeKey()
 
         guard animated else {
             alphaValue = 1
@@ -266,8 +274,15 @@ class CommandPalettePanel: NSPanel {
         // controller-level app-deactivate observer covers a racing switch.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            // A menu, popover, dialog or Settings window of ours taking
+            // key is not focus leaving: with a non-activating panel the
+            // app is normally inactive, so appActive alone can no longer
+            // tell those apart from a click into another app.
+            let ownWindowIsKey = NSApp.keyWindow != nil
+                && NSApp.keyWindow !== self
             guard PaletteDismiss.shouldHideOnResign(
                 appActive: NSApp.isActive,
+                ownWindowIsKey: ownWindowIsKey,
                 hideIsToggle: self.hideIsToggle,
                 isModal: self.isPresentingModal,
                 stillVisible: self.isVisible) else { return }
@@ -277,13 +292,17 @@ class CommandPalettePanel: NSPanel {
 }
 
 // MARK: - Palette Dismiss Rule (pure, unit-tested)
-// The panel hides on key-resign only when focus left the app. In-app key
-// moves (system dialogs, Settings, popover, status menu) are owned by
-// explicit hidePalette() calls at those sites, never by resign timing.
+// The panel hides on key-resign only when focus truly left: the app is
+// inactive (normal for a non-activating panel) AND no other Utilix
+// window took key. In-app key moves (menus, popovers, system dialogs,
+// Settings) keep the palette; surfaces that take over dismiss it
+// explicitly at their call sites, never by resign timing.
 enum PaletteDismiss {
-    static func shouldHideOnResign(appActive: Bool, hideIsToggle: Bool,
+    static func shouldHideOnResign(appActive: Bool, ownWindowIsKey: Bool,
+                                   hideIsToggle: Bool,
                                    isModal: Bool, stillVisible: Bool) -> Bool {
-        stillVisible && !hideIsToggle && !isModal && !appActive
+        stillVisible && !hideIsToggle && !isModal
+            && !appActive && !ownWindowIsKey
     }
 }
 

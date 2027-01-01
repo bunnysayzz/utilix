@@ -243,6 +243,15 @@ class Utilities: NSObject, ObservableObject {
     /// there is no silent no-op. Nil status means nothing to report.
     @Published var clipboardOCRStatus: String? = nil
     @Published var clipboardOCRText: String? = nil
+    /// Why the last clipboard/snippet pick copied instead of pasting
+    /// (permission missing, Secure Input, target gone). Shown as a
+    /// banner in the palette and the menu-bar dropdown; nil when the
+    /// last pick pasted or copied on purpose. Never a silent failure.
+    @Published var pasteNotice: String? = nil
+    private let pasteBackEngine = PasteBackEngine()
+    /// CGRequestPostEventAccess fires at most once per process, like
+    /// the Accessibility prompt; repeats explain inline instead.
+    private var didRequestPostEventAccess = false
     @Published var compressError: String? = nil
     /// True while a compression batch owns the compressor, from either entry
     /// point (pane or Finder service). One batch app-wide (audit FC5).
@@ -3786,8 +3795,12 @@ class Utilities: NSObject, ObservableObject {
     }
 
     /// Paste item as plain text (RTF/HTML stripped; images/files paste a
-    /// summary line so the action never silently no-ops).
-    func pasteClipboardItemAsPlain(_ item: ClipboardItem) {
+    /// summary line so the action never silently no-ops). The result
+    /// tells the caller whether to hide (pasting / copied on purpose)
+    /// or stay open showing pasteNotice (blocked).
+    @discardableResult
+    func pasteClipboardItemAsPlain(_ item: ClipboardItem,
+                                   copyOnly: Bool = false) -> PastePickResult {
         let plain: String
         switch item.payload {
         case .text, .rtf: plain = item.text
@@ -3795,7 +3808,7 @@ class Utilities: NSObject, ObservableObject {
         case .file: plain = item.filePaths.joined(separator: "\n")
         }
         copyToClipboard(plain, addToHistory: false)
-        pasteToFocusedInput(plain)
+        return beginPasteBack(copyOnly: copyOnly)
     }
 
     /// Edit a text/rtf item's plain text in place (256KB guard, history saved).
@@ -3842,16 +3855,20 @@ class Utilities: NSObject, ObservableObject {
         return sendToSnippet(trimmed)
     }
 
-    /// Paste a transform variant of the item (upper/JSON-pretty/…). Returns
-    /// the applied text, or nil when the transform does not apply (caller
-    /// keeps the original and shows a reason, never pastes garbage).
+    /// Paste a transform variant of the item (upper/JSON-pretty/…). When
+    /// the transform does not apply, nothing is copied or pasted and the
+    /// caller stays open showing pasteNotice (never pastes garbage).
     @discardableResult
-    func pasteClipboardItemTransformed(_ item: ClipboardItem, transform: ClipTransform) -> String? {
-        guard item.payload == .text || item.payload == .rtf else { return nil }
-        guard let out = transform.apply(item.text) else { return nil }
+    func pasteClipboardItemTransformed(_ item: ClipboardItem, transform: ClipTransform,
+                                       copyOnly: Bool = false) -> PastePickResult {
+        guard item.payload == .text || item.payload == .rtf,
+              let out = transform.apply(item.text) else {
+            pasteNotice = "That transform does not apply to this item, "
+                + "so nothing was copied or pasted."
+            return .blockedNotice
+        }
         copyToClipboard(out, addToHistory: false)
-        pasteToFocusedInput(out)
-        return out
+        return beginPasteBack(copyOnly: copyOnly)
     }
 
     func resetPasteSequence() {
@@ -4094,14 +4111,22 @@ class Utilities: NSObject, ObservableObject {
     
     // Enhanced copy and paste for different snippet types
     func copySnippetToClipboard(_ snippet: Snippet) {
+        writeSnippetToPasteboard(content: snippet.content, type: snippet.type,
+                                 historyText: snippet.displayContent)
+    }
+
+    /// Writes snippet content to the pasteboard, sniffing RTF/HTML/URL
+    /// shape for text. Shared by plain copy and by picks, which pass
+    /// token-resolved content so {date}/{clipboard}/{cursor} never land
+    /// literally in the target app.
+    private func writeSnippetToPasteboard(content: String, type: SnippetType,
+                                          historyText: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        
-        switch snippet.type {
+
+        switch type {
         case .text:
             // Handle all text content (rich text, URLs, links, everything)
-            let content = snippet.content
-            
             // Try to handle as rich text first if it looks like RTF data
             if content.hasPrefix("{\\rtf") || content.contains("\\rtf1") {
                 if let rtfData = content.data(using: .utf8) {
@@ -4129,31 +4154,31 @@ class Utilities: NSObject, ObservableObject {
                 // Handle as plain text (supports bold, italic, everything)
                 pasteboard.setString(content, forType: .string)
             }
-            
+
         case .image:
             // Handle image content
-            if let imageData = Data(base64Encoded: snippet.content),
+            if let imageData = Data(base64Encoded: content),
                let image = NSImage(data: imageData) {
                 pasteboard.writeObjects([image])
             }
         }
-        
+
         // Text snippets go to history; image snippets must NOT write their
-        // "📷 Image (...)" placeholder into history (non-pasteable noise that
-        // polluted the list, audit P0). Images are pasteboard-only for now
-        // until clipboard gains rich types.
-        if snippet.type == .text {
-            addToClipboardHistory(snippet.displayContent)
+        // placeholder into history (non-pasteable noise that polluted the
+        // list, audit P0). Images are pasteboard-only for now until
+        // clipboard gains rich types.
+        if type == .text {
+            addToClipboardHistory(historyText)
         }
 
         // S7: same baseline sync as copyToClipboard, without it the 1s tick
         // re-ingested our own snippet write as a new copy.
-        lastClipboardContent = pasteboard.string(forType: .string) ?? snippet.displayContent
+        lastClipboardContent = pasteboard.string(forType: .string) ?? historyText
         lastClipboardChangeCount = pasteboard.changeCount
 
-        print("📋 Copied \(snippet.type.displayName) snippet to clipboard")
+        print("Copied \(type.displayName) snippet to clipboard")
     }
-    
+
     private func createTemporaryFile(data: Data, fileName: String) -> URL {
         let tempDir = FileManager.default.temporaryDirectory
         let tempFile = tempDir.appendingPathComponent(fileName)
@@ -4167,121 +4192,128 @@ class Utilities: NSObject, ObservableObject {
         }
     }
     
-    func pasteToFocusedInput(_ text: String) {
-        // Method 1: Simple clipboard + Cmd+V approach
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+    // MARK: - Pick = paste back (clipboard, snippets, plain text)
+    //
+    // One sequence for every pick, from the palette and the menu-bar
+    // dropdown alike: the caller writes the pasteboard first (rich
+    // payloads stay rich, nothing is rewritten as plain text behind the
+    // user's back), then beginPasteBack decides. Pasting means the
+    // caller hides its UI immediately and the engine posts Cmd+V once
+    // the target app is frontmost. Blocked means the caller stays open
+    // showing pasteNotice. Option picks copy only.
 
-        print("📋 Clipboard set for paste")
+    /// Clipboard pick: restore the item (text/RTF/image/files) to the
+    /// pasteboard, then paste it into the app the user came from.
+    @discardableResult
+    func pasteClipboardPick(_ item: ClipboardItem,
+                            copyOnly: Bool = false) -> PastePickResult {
+        copyClipboardItem(item)
+        return beginPasteBack(copyOnly: copyOnly)
+    }
 
-        // Get the frontmost application and activate it
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            // Prefer the app captured when our UI opened: by fire time the
-            // frontmost app is often Utilix itself (our panel took key), so
-            // re-reading frontmost pastes into the wrong place or nowhere.
-            // Falls back to frontmost only when nothing was captured.
-            let restored = self?.autoTypingManager.restoreTargetApp() ?? false
-            if !restored,
-               let frontmostApp = NSWorkspace.shared.frontmostApplication,
-               let bundleURL = frontmostApp.bundleURL {
-                print("🎯 Activating frontmost app: \(frontmostApp.localizedName ?? "unknown")")
-                NSWorkspace.shared.open(bundleURL)
+    /// Snippet pick: resolve tokens exactly like typed expansion does
+    /// ({date}, {clipboard} read before we overwrite the pasteboard,
+    /// {cursor} becomes a caret walk-back after the paste), write the
+    /// result, then paste. This is pasteboard + Cmd+V, not the typing
+    /// engine: expandSnippet refuses a zero backspace count by design.
+    @discardableResult
+    func pasteSnippetPick(_ snippet: Snippet,
+                          copyOnly: Bool = false) -> PastePickResult {
+        guard snippet.type == .text else {
+            copySnippetToClipboard(snippet)
+            return beginPasteBack(copyOnly: copyOnly)
+        }
+        let resolved = SnippetPickText.resolve(
+            content: snippet.content,
+            clipboardText: NSPasteboard.general.string(forType: .string))
+        writeSnippetToPasteboard(content: resolved.text, type: .text,
+                                 historyText: resolved.text)
+        return beginPasteBack(copyOnly: copyOnly,
+                              cursorBackCount: resolved.cursorBackCount)
+    }
+
+    /// Plain-text pick (emoji, translate result): write, then paste.
+    @discardableResult
+    func pastePlainTextPick(_ text: String, copyOnly: Bool = false,
+                            addToHistory: Bool = false) -> PastePickResult {
+        copyToClipboard(text, addToHistory: addToHistory)
+        return beginPasteBack(copyOnly: copyOnly)
+    }
+
+    /// The shared decision + engine start. The pasteboard must already
+    /// hold the pick when this runs, so every refusal still leaves the
+    /// item ready for a manual Cmd+V.
+    @discardableResult
+    func beginPasteBack(copyOnly: Bool,
+                        cursorBackCount: Int = 0) -> PastePickResult {
+        if copyOnly {
+            pasteNotice = nil
+            return .copiedOnly
+        }
+        let target = resolvePasteTarget()
+        switch PasteBack.decide(
+            hasTarget: target != nil,
+            postEventAccess: CGPreflightPostEventAccess(),
+            secureInput: IsSecureEventInputEnabled()) {
+        case .paste:
+            guard let target else { return .copiedOnly }
+            pasteNotice = nil
+            pasteBackEngine.start(target: target,
+                                  cursorBackCount: cursorBackCount) { [weak self] message in
+                self?.pasteNotice = message
+                AppNotifications.send(title: "Copied, not pasted",
+                                      body: message, sound: false,
+                                      category: .permissions)
             }
-
-            // Small delay to ensure app is active, then gate on the focused
-            // element: Cmd+V into Finder/Desktop/a button is the beep users
-            // report. Non-editable focus (or unreadable AX) skips the
-            // keystroke silently, the copy already landed, so there is
-            // nothing to report.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                guard let self else { return }
-                guard AutoTypingManager.shouldPasteIntoRole(self.autoTypingManager.focusedElementRole()) else { return }
-                self.postCmdV()
+            return .pasting
+        case .noTarget:
+            // Utilix itself was frontmost and nothing was captured:
+            // copy mode. The caller hides like a normal copy.
+            return .copiedOnly
+        case .secureInput:
+            let holder = PasteBack.secureInputHolderName()
+            pasteNotice = "Copied. Secure Input is on"
+                + (holder.map { " in \($0)" } ?? " (a password field or secure keyboard entry)")
+                + ", so Utilix cannot paste for you. "
+                + "Close this and press Cmd+V to paste yourself."
+            return .blockedNotice
+        case .permissionMissing:
+            pasteNotice = "Copied. To paste automatically, allow Utilix in "
+                + "System Settings, Privacy and Security, Accessibility. "
+                + "If it is already on, toggle it off and on, then restart "
+                + "Utilix. Press Cmd+V to paste now."
+            if !didRequestPostEventAccess {
+                didRequestPostEventAccess = true
+                _ = CGRequestPostEventAccess()
             }
+            return .blockedNotice
         }
     }
 
-    /// Posts a single Cmd+V down/up pair. Extracted so the paste gate above
-    /// and any future callers share one keystroke shape.
-    private func postCmdV() {
-        // Send Cmd+V using CGEvent
-        let source = CGEventSource(stateID: .hidSystemState)
-
-        // Create key down and key up events for 'V' key with Cmd modifier
-        let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true) // V key (0x09)
-        let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-
-        // Set Command key flag for both events
-        keyVDown?.flags = .maskCommand
-        keyVUp?.flags = .maskCommand
-
-        // Post the events to simulate Cmd+V
-        keyVDown?.post(tap: .cghidEventTap)
-
-        // Small delay between key down and key up for proper key press simulation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            keyVUp?.post(tap: .cghidEventTap)
-            print("✅ Sent Cmd+V keystroke")
+    /// The app a pick pastes into: the frontmost app when that is a real
+    /// other app (palette path, focus never left it), otherwise the app
+    /// captured before the popover/palette opened (popover path).
+    private func resolvePasteTarget() -> NSRunningApplication? {
+        let front = NSWorkspace.shared.frontmostApplication
+        guard let targetID = PasteBack.targetID(
+            frontmostID: front?.bundleIdentifier,
+            ownID: Bundle.main.bundleIdentifier,
+            capturedID: autoTypingManager.pasteTargetBundleID)
+        else { return nil }
+        if front?.bundleIdentifier == targetID {
+            return front
         }
-    }
-    
-    private func pasteViaCGEvent(_ text: String) {
-        // Set text to clipboard first
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        
-        print("📋 Clipboard set for paste")
-        
-        // Wait a bit longer to ensure clipboard is set
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            // Simulate Cmd+V keystroke
-            let source = CGEventSource(stateID: .hidSystemState)
-            
-            // Create key down and key up events for 'V' key with Cmd modifier
-            let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true) // V key (0x09)
-            let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-            
-            // Set Command key flag for both events
-            keyVDown?.flags = .maskCommand
-            keyVUp?.flags = .maskCommand
-            
-            // Post the events to simulate Cmd+V
-            keyVDown?.post(tap: .cghidEventTap)
-            
-            // Small delay between key down and key up for proper key press simulation
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                keyVUp?.post(tap: .cghidEventTap)
-                print("✅ Sent Cmd+V keystroke")
-            }
+        if let pid = autoTypingManager.pasteTargetPID,
+           let captured = NSRunningApplication(processIdentifier: pid),
+           !captured.isTerminated,
+           captured.bundleIdentifier == targetID {
+            return captured
         }
+        return NSRunningApplication
+            .runningApplications(withBundleIdentifier: targetID)
+            .first(where: { !$0.isTerminated })
     }
-    
-    private func pasteViaAccessibility(_ text: String) {
-        // Third fallback method using Accessibility APIs
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-        
-        // Try to paste with longer delay for better compatibility
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            let source = CGEventSource(stateID: .hidSystemState)
-            let keyVDown = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true)
-            let keyVUp = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false)
-            
-            keyVDown?.flags = .maskCommand
-            keyVUp?.flags = .maskCommand
-            
-            keyVDown?.post(tap: .cghidEventTap)
-            
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
-                keyVUp?.post(tap: .cghidEventTap)
-                print("✅ Pasted via Accessibility fallback")
-            }
-        }
-    }
-    
+
     // Enhanced method to add content to clipboard history (like native macOS clipboard)
     func addToClipboardHistory(_ text: String, sourceApp: String? = nil) {
         // Single-item byte cap: a 100MB log copy used to explode
@@ -10781,6 +10813,14 @@ class AutoTypingManager: ObservableObject {
     /// skip our own bundle id.
     var targetAppBundleID: String?
     var targetAppName: String?
+    /// The app a clipboard/snippet pick pastes back into, captured when
+    /// the palette/popover opens. Separate from the auto-type target:
+    /// a fresh show while Utilix itself is frontmost clears this one
+    /// (copy only) instead of pasting into a stale app from hours ago,
+    /// while auto-type keeps its keep-last-target behavior.
+    var pasteTargetBundleID: String?
+    var pasteTargetPID: pid_t?
+    var pasteTargetName: String?
     @Published var clearAutoIndent = true {
         didSet { if oldValue != clearAutoIndent { onSettingsChanged?() } }
     }
@@ -10846,13 +10886,26 @@ class AutoTypingManager: ObservableObject {
     // capture the previously-front app, and Start hands focus back before
     // the first keystroke. Must run on main (NSWorkspace.frontmostApplication).
 
-    /// Remembers the app to type into. Called when the palette/popover
-    /// OPENS, at Start time our own UI is frontmost, too late to capture.
-    func captureTargetApp() {
-        guard let front = NSWorkspace.shared.frontmostApplication else { return }
+    /// Remembers the app to type/paste into. Called when the
+    /// palette/popover OPENS, before anything shows: at pick/Start time
+    /// our own UI may be frontmost, too late to capture.
+    /// `keepCapturedPasteTarget` marks chained shows (popover into
+    /// palette, translate hotkey) where the earlier capture stands.
+    func captureTargetApp(keepCapturedPasteTarget: Bool = false) {
+        let front = NSWorkspace.shared.frontmostApplication
         let ownID = Bundle.main.bundleIdentifier
-        // Chained Utilix UI (popover → palette): keep the earlier capture.
-        guard front.bundleIdentifier != ownID else { return }
+        let capturedID = PasteBack.capturedTargetID(
+            frontmostID: front?.bundleIdentifier, ownID: ownID,
+            previousID: pasteTargetBundleID,
+            keepPreviousIfSelf: keepCapturedPasteTarget)
+        if capturedID != pasteTargetBundleID {
+            pasteTargetBundleID = capturedID
+            pasteTargetPID = capturedID == nil ? nil : front?.processIdentifier
+            pasteTargetName = capturedID == nil ? nil : front?.localizedName
+        }
+        // Auto-type target: chained Utilix UI never overwrites, and a
+        // show from inside Utilix keeps the last real app.
+        guard let front, front.bundleIdentifier != ownID else { return }
         targetAppBundleID = front.bundleIdentifier
         targetAppName = front.localizedName
     }
@@ -10878,57 +10931,6 @@ class AutoTypingManager: ObservableObject {
         else { return false }
         app.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         return true
-    }
-
-    /// AX roles that accept typed/pasted text. Anything else (Finder icon
-    /// views, menu bars, desktop, unknown, nil) must never receive a
-    /// synthetic Cmd+V, that keystroke is the beep / paste-into-nowhere
-    /// users report. Secure/password fields surface as AXTextField, which
-    /// is intentional: an explicit user tap is consent, and password
-    /// managers depend on paste working there. Unit-tested.
-    static let pasteableAXRoles: Set<String> = [
-        kAXTextFieldRole as String,
-        kAXTextAreaRole as String,
-        kAXComboBoxRole as String,
-    ]
-
-    /// Pure decision: paste only into editable text roles. Fail-closed ,
-    /// nil, empty, and unknown roles all deny.
-    static func shouldPasteIntoRole(_ role: String?) -> Bool {
-        guard let role, !role.isEmpty else { return false }
-        return pasteableAXRoles.contains(role)
-    }
-
-    /// Reads the focused element's AX role in the frontmost app. Nil when
-    /// untrusted or whenever any link in the app → window → element chain
-    /// fails (no window, no focused element, role unreadable). Must run on
-    /// main (NSWorkspace/AX reads). Same traversal shape as
-    /// TranslateEngine.grabSelectedText, but ends at the role instead of
-    /// the selection, a role read never touches field contents.
-    func focusedElementRole() -> String? {
-        // One-shot prompt on first untrusted use (callers are explicit
-        // typing flows; the sheet appears at most once per process).
-        guard AccessibilityPermission.ensureTrustedPrompt() else { return nil }
-        let systemWide = AXUIElementCreateSystemWide()
-        var focusedApp: AnyObject?
-        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute as CFString, &focusedApp) == .success,
-              let app = focusedApp,
-              CFGetTypeID(app) == AXUIElementGetTypeID() else { return nil }
-        let appElement = unsafeDowncast(app, to: AXUIElement.self)
-        var focusedWindow: AnyObject?
-        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedWindow) == .success,
-              let window = focusedWindow,
-              CFGetTypeID(window) == AXUIElementGetTypeID() else { return nil }
-        let windowElement = unsafeDowncast(window, to: AXUIElement.self)
-        var focusedElement: AnyObject?
-        guard AXUIElementCopyAttributeValue(windowElement, kAXFocusedUIElementAttribute as CFString, &focusedElement) == .success,
-              let element = focusedElement,
-              CFGetTypeID(element) == AXUIElementGetTypeID() else { return nil }
-        let uiElement = unsafeDowncast(element, to: AXUIElement.self)
-        var role: AnyObject?
-        guard AXUIElementCopyAttributeValue(uiElement, kAXRoleAttribute as CFString, &role) == .success,
-              let roleString = role as? String else { return nil }
-        return roleString
     }
 
     /// Countdown ticks for a start delay: rounded, never negative.

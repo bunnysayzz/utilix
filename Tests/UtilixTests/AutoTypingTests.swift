@@ -119,25 +119,6 @@ func runAutoTypingTests() {
                   "target already frontmost → nothing to do")
     }
 
-    T.run("paste gate: only editable text roles receive Cmd+V") {
-        T.expect(AutoTypingManager.shouldPasteIntoRole(kAXTextFieldRole as String),
-                 "text field → paste")
-        T.expect(AutoTypingManager.shouldPasteIntoRole(kAXTextAreaRole as String),
-                 "text area → paste")
-        T.expect(AutoTypingManager.shouldPasteIntoRole(kAXComboBoxRole as String),
-                 "combo box → paste")
-        T.expect(!AutoTypingManager.shouldPasteIntoRole(nil),
-                 "unreadable AX → fail closed, copy-only")
-        T.expect(!AutoTypingManager.shouldPasteIntoRole(""),
-                 "empty role → fail closed, copy-only")
-        T.expect(!AutoTypingManager.shouldPasteIntoRole(kAXButtonRole as String),
-                 "button → never paste")
-        T.expect(!AutoTypingManager.shouldPasteIntoRole("AXUnknown"),
-                 "unknown role (canvas editors) → copy-only, Cmd+V by hand")
-        T.expect(!AutoTypingManager.shouldPasteIntoRole(kAXMenuBarRole as String),
-                 "menu bar → never paste")
-    }
-
     T.run("utf16 units: BMP scalar is a single unit") {
         let units = autoTypeUTF16Units(for: "é".unicodeScalars.first!)
         T.expectEqual(units, [0x00E9])

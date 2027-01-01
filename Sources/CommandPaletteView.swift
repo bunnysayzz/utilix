@@ -536,8 +536,11 @@ struct CommandPaletteView: View {
         // Undo toast floats above the footer (overlay, not inserted): an
         // inserted row would shove the footer down for its 5s lifetime.
         .overlay(alignment: .bottom) {
-            UndoDeleteBanner(utilities: utilities)
-                .padding(.bottom, 52)
+            VStack(spacing: 8) {
+                PasteNoticeBanner(store: utilities)
+                UndoDeleteBanner(utilities: utilities)
+            }
+            .padding(.bottom, 52)
         }
         // ⌘K action menu floats above everything (dismisses on backdrop tap
         // or Esc, which the catcher routes here first).
@@ -1019,10 +1022,9 @@ struct CommandPaletteView: View {
         case .snippet(let id):
             guard let snip = utilities.snippets.first(where: { $0.id == id }) else { return [] }
             var items = [
-                ActionMenuItem(id: "copy", icon: "doc.on.doc", title: "Copy snippet", hint: "⏎") {
+                ActionMenuItem(id: "copy", icon: "doc.on.doc", title: "Paste snippet", hint: "⏎") {
                     actionMenuTarget = nil
-                    utilities.copySnippetToClipboard(snip)
-                    controller.hidePalette()
+                    pasteSnippetAndDismiss(snip)
                 },
             ]
             // Text only: image snippets have no form, so no dead menu item.
@@ -1040,13 +1042,13 @@ struct CommandPaletteView: View {
         case .clipboard(let id):
             guard let item = utilities.clipboardHistory.first(where: { $0.id == id }) else { return [] }
             var items = [
-                ActionMenuItem(id: "copy", icon: "doc.on.doc", title: "Copy", hint: "⏎") {
+                ActionMenuItem(id: "copy", icon: "doc.on.doc", title: "Paste", hint: "⏎") {
                     actionMenuTarget = nil
                     copyRichClipboardItemAndDismiss(item)
                 },
                 ActionMenuItem(id: "plain", icon: "doc.plaintext", title: "Paste as plain text", hint: nil) {
                     actionMenuTarget = nil
-                    utilities.pasteClipboardItemAsPlain(item)
+                    pastePlainAndDismiss(item)
                 },
                 ActionMenuItem(id: "pin",
                                icon: item.isPinned ? "pin.slash" : "pin",
@@ -1809,8 +1811,7 @@ struct CommandPaletteView: View {
                 searchText.isEmpty ? true : (item.title.lowercased().contains(searchText.lowercased()) || item.content.lowercased().contains(searchText.lowercased()) || (item.abbreviation?.lowercased().contains(searchText.lowercased()) ?? false))
             }
             if !filtered.isEmpty && selectedDetailIndex >= 0 && selectedDetailIndex < filtered.count {
-                utilities.copySnippetToClipboard(filtered[selectedDetailIndex])
-                controller.hidePalette()
+                pasteSnippetAndDismiss(filtered[selectedDetailIndex])
             }
         case .qrGenerator:
             withAnimation(UXAnimation.snappy) { isQRComposerOpen.toggle() }
@@ -1918,7 +1919,7 @@ struct CommandPaletteView: View {
     /// silently no-ops (that was the old `default: break` for 9 panes).
     private var enterHintLabel: String {
         switch selectedSection {
-        case .clipboardHistory, .snippets: return "Copy"
+        case .clipboardHistory, .snippets: return "Paste"
         case .qrGenerator, .fileCompressor: return "New"
         case .batchRename: return "Open"
         case .autoTyping: return "Type"
@@ -1944,46 +1945,66 @@ struct CommandPaletteView: View {
     }
 
     // MARK: - Emoji Pick
-    /// Copy an emoji to the clipboard, flash, then close like a clipboard pick.
+    /// Emoji pick pastes into the focused field like a clipboard pick
+    /// (Option copies only); blocked pastes keep the palette open with
+    /// the notice showing.
     private func pickEmojiAndDismiss(_ char: String) {
-        utilities.copyToClipboard(char)
-        controller.scheduleAutoHide(after: 0.35)
+        let result = utilities.pastePlainTextPick(
+            char, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags),
+            addToHistory: true)
+        dismissAfterPick(result)
+    }
+
+    /// Shared pick dismissal: a paste in flight hides the palette at
+    /// once (the chord must never land in our own search field), a
+    /// copy-only pick flashes then closes, a blocked paste stays open
+    /// so the notice banner is actually read.
+    private func dismissAfterPick(_ result: PastePickResult) {
+        switch result {
+        case .pasting:
+            controller.hidePalette(immediately: true)
+        case .copiedOnly:
+            controller.scheduleAutoHide(after: 0.45)
+        case .blockedNotice:
+            break
+        }
+    }
+
+    private func pasteSnippetAndDismiss(_ snip: Snippet) {
+        let result = utilities.pasteSnippetPick(
+            snip, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        dismissAfterPick(result)
+    }
+
+    private func pastePlainAndDismiss(_ item: ClipboardItem) {
+        let result = utilities.pasteClipboardItemAsPlain(
+            item, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        dismissAfterPick(result)
+    }
+
+    private func pasteTransformedAndDismiss(_ item: ClipboardItem,
+                                            _ transform: ClipTransform) {
+        let result = utilities.pasteClipboardItemTransformed(
+            item, transform: transform,
+            copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        dismissAfterPick(result)
     }
 
     // MARK: - Clipboard Pick
-    /// Pick = copy to the real clipboard, flash a green “Copied” state on the
-    /// row, paste into the focused text when one exists, then close the
-    /// palette smoothly. The paste gate skips non-editable focus silently
-    /// (Finder/desktop → copy-only, no beep), so this is safe everywhere.
-    private func copyClipboardItemAndDismiss(_ text: String) {
-        utilities.copyToClipboard(text)
-        utilities.pasteToFocusedInput(text)
-        withAnimation(UXAnimation.snappy) {
-            copiedClipboardItem = text
-        }
-        // The copy moves the item to the top of history; keep the selection on it.
-        if let idx = utilities.clipboardHistory.firstIndex(where: { $0.text == text }) {
-            selectedDetailIndex = idx
-        }
-        controller.scheduleAutoHide(after: 0.45)
-    }
-
-    /// Rich pick: restores images/files/RTF via copyClipboardItem, keyed by
-    /// id so duplicate texts don't flash every row. Text/RTF also paste
-    /// when a text field is focused; images/files stay copy-only, a text
-    /// Cmd+V would clobber the rich payload just restored.
+    /// Rich pick: restores the item (text/RTF/image/files, rich payload
+    /// intact) to the pasteboard and pastes it into the app the user
+    /// came from. Option+click/Option+Enter copies only. Keyed by id
+    /// so duplicate texts don't flash every row.
     private func copyRichClipboardItemAndDismiss(_ item: ClipboardItem) {
-        utilities.copyClipboardItem(item)
-        if item.payload == .text || item.payload == .rtf {
-            utilities.pasteToFocusedInput(item.text)
-        }
+        let result = utilities.pasteClipboardPick(
+            item, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
         withAnimation(UXAnimation.snappy) {
             copiedClipboardItem = item.id.uuidString
         }
         if let idx = utilities.clipboardHistory.firstIndex(where: { $0.id == item.id }) {
             selectedDetailIndex = idx
         }
-        controller.scheduleAutoHide(after: 0.45)
+        dismissAfterPick(result)
     }
 
     // ClipboardTypeFilter moved to ClipFilter.swift as ClipTypeFilter: the
@@ -2553,7 +2574,8 @@ struct CommandPaletteView: View {
                                     onCopy: { copyRichClipboardItemAndDismiss($0) },
                                     onTogglePin: { utilities.togglePin($0) },
                                     onSnippet: { _ = utilities.addSnippet(title: String($0.prefix(20)), content: $0) },
-                                    onPlain: { utilities.pasteClipboardItemAsPlain($0) },
+                                    onPlain: { pastePlainAndDismiss($0) },
+                                    onPasteTransformed: { pasteTransformedAndDismiss($0, $1) },
                                     onEdit: {
                                         guard $0.payload == .text || $0.payload == .rtf else { return }
                                         editingClipboardID = $0.id
@@ -2910,9 +2932,8 @@ struct CommandPaletteView: View {
                                             // Fixed trailing slot: pills fade in on
                                             // hover/selection with zero layout shift.
                                             HStack(spacing: 6) {
-                                                RowGhostButton(symbol: "doc.on.doc", help: "Copy snippet") {
-                                                    utilities.copySnippetToClipboard(snip)
-                                                    controller.hidePalette()
+                                                RowGhostButton(symbol: "doc.on.doc", help: "Paste snippet (Option copies only)") {
+                                                    pasteSnippetAndDismiss(snip)
                                                 }
                                                 // Text only: image snippets have no
                                                 // form, so no silent no-op button.
@@ -2938,8 +2959,7 @@ struct CommandPaletteView: View {
                                         .background(RoundedRectangle(cornerRadius: UXRadius.sm).fill(isSelected ? UXColors.surfaceSelected : (idx == hoveredSnippetIdx ? UXColors.surfaceHover : Color.clear)))
                                         .contentShape(Rectangle())
                                         .onTapGesture {
-                                            utilities.copySnippetToClipboard(snip)
-                                            controller.hidePalette()
+                                            pasteSnippetAndDismiss(snip)
                                         }
                                         .onHover { hovering in
                                             withAnimation(UXAnimation.interactive) {
@@ -6484,8 +6504,12 @@ struct CommandPaletteView: View {
                                 .buttonStyle(.plain)
                                 .disabled(session.resultText.isEmpty)
                                 Button("Paste Back") {
-                                    utilities.pasteToFocusedInput(session.resultText)
-                                    controllerHide()
+                                    let result = utilities.pastePlainTextPick(session.resultText)
+                                    if result == .pasting {
+                                        CommandPaletteController.shared?.hidePalette(immediately: true)
+                                    } else if result == .copiedOnly {
+                                        controllerHide()
+                                    }
                                 }
                                 .font(UXFont.caption())
                                 .foregroundColor(UXColors.textSecondary)
@@ -7643,6 +7667,7 @@ struct CommandPaletteView: View {
                 hint(keys: "→", label: "AI")
                 hint(keys: "↩", label: enterHintLabel)
                 if selectedSection == .clipboardHistory || selectedSection == .snippets {
+                    hint(keys: "⌥↩", label: "Copy only")
                     hint(keys: "⌫", label: "Delete")
                 }
             }
@@ -8450,6 +8475,7 @@ private struct ClipboardDetailRow: View {
     let onTogglePin: (ClipboardItem) -> Void
     let onSnippet: (String) -> Void
     let onPlain: (ClipboardItem) -> Void
+    var onPasteTransformed: ((ClipboardItem, ClipTransform) -> Void)? = nil
     let onEdit: (ClipboardItem) -> Void
     let onDelete: () -> Void
     /// Jump the pane to a send-draft destination after routing (see
@@ -8540,7 +8566,7 @@ private struct ClipboardDetailRow: View {
         HStack(spacing: 6) {
             RowGhostButton(symbol: item.isPinned ? "pin.fill" : "pin",
                            help: item.isPinned ? "Unpin from top" : "Pin to top") { onTogglePin(item) }
-            RowGhostButton(symbol: "doc.on.doc", help: "Copy") { onCopy(item) }
+            RowGhostButton(symbol: "doc.on.doc", help: "Paste (Option copies only)") { onCopy(item) }
             RowGhostButton(symbol: "doc.plaintext", help: "Paste as plain text") { onPlain(item) }
             if item.payload == .text || item.payload == .rtf {
                 RowGhostButton(symbol: "pencil", help: "Edit text") { onEdit(item) }
@@ -8583,7 +8609,7 @@ private struct ClipboardDetailRow: View {
                     Menu("Paste transformed") {
                         ForEach(ClipTransform.allCases) { t in
                             Button(t.displayName, systemImage: t.icon) {
-                                _ = utilities.pasteClipboardItemTransformed(item, transform: t)
+                                onPasteTransformed?(item, t)
                             }
                         }
                     }

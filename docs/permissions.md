@@ -8,6 +8,13 @@ links to each System Settings pane).
 ## Accessibility
 - Powers Desktop Switch, Window Snap, snippet expansion, global shortcuts,
   Auto Typing, and automation features.
+- Also powers paste-back: picking a clipboard item or snippet pastes it
+  into the app you came from by posting a synthetic Cmd+V (the event-post
+  access macOS lists under Accessibility). Without it, picks copy only
+  and Utilix says so in the palette/dropdown instead of failing silently.
+  Option+click or Option+Enter always copies only. When Secure Input is
+  on (a password field, or Secure Keyboard Entry in a terminal), Utilix
+  will not paste for you; the item is copied and you press Cmd+V yourself.
 - Asked once, on first use of any of these (a second use never re-prompts —
   denied features explain inline with a Settings link instead).
 - If features stop working after an app update: toggle Utilix OFF and ON
