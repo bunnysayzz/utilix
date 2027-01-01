@@ -98,8 +98,9 @@ enum PasteBack {
     /// says. Lets the notice name the holder ("Terminal has Secure
     /// Keyboard Entry on") instead of looking like a Utilix failure.
     static func secureInputHolderName() -> String? {
-        guard let session = CGSessionCopyCurrentDictionary() as? NSDictionary,
-              let pid = (session["kCGSSessionSecureInputPID"] as? NSNumber)?.int32Value,
+        guard let session = CGSessionCopyCurrentDictionary(),
+              let pid = ((session as NSDictionary)["kCGSSessionSecureInputPID"]
+                            as? NSNumber)?.int32Value,
               pid > 0 else { return nil }
         return NSRunningApplication(processIdentifier: pid)?.localizedName
     }
