@@ -1,0 +1,75 @@
+name: UI smoke
+
+# Real UI smoke on a real macOS runner: packages the app ad-hoc, launches
+# the assembled bundle, and drives every Command Palette pane with the
+# existing smoke sweep. It cannot grant TCC Accessibility or Screen
+# Recording, so paste-into-another-app and global shortcut focus are
+# not covered here; that final check is the test DMG on a real Mac.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ui-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui-smoke:
+    name: UI smoke (launch and render)
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Select latest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          swift --version
+          echo "launchctl session: $(launchctl managername 2>/dev/null || echo unknown)"
+
+      - name: Build and run real test suite
+        run: |
+          swift build
+          swift run utilix-tests
+
+      - name: Package ad-hoc app bundle
+        env:
+          UTILIX_ALLOW_ADHOC: "1"
+          UTILIX_STYLED_DMG: "0"
+          UTILIX_ALLOW_ANY_SDK: "1"
+          UTILIX_REQUIRE_UNIVERSAL: "1"
+        run: |
+          rm -rf .build
+          ./scripts/package_release.sh 0.0.0
+          test -x build-release/Utilix.app/Contents/MacOS/Utilix
+
+      - name: Launch app and sweep every palette pane
+        run: |
+          if [ "$(launchctl managername 2>/dev/null || echo unknown)" != "Aqua" ]; then
+            echo "::error::no Aqua GUI session on this runner, UI smoke cannot run"
+            exit 1
+          fi
+          ./scripts/smoke_test_app.sh build-release/Utilix.app
+
+      - name: Screenshot on failure
+        if: failure()
+        run: screencapture -x /tmp/ui-failure.png || true
+
+      - name: Upload failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-failure-screenshot
+          path: /tmp/ui-failure.png
+          if-no-files-found: ignore
+          retention-days: 14

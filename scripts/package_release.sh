@@ -271,9 +271,10 @@ SIGN_IDENTITY="${UTILIX_SIGN_IDENTITY:-Utilix Local Signing}"
 # || true: on a CI runner there is no login keychain item (or no keychain
 # file at all), security exits nonzero, and pipefail + set -e would kill
 # the script silently before the ad-hoc branch below ever runs.
-SIGN_HASH="$(security find-certificate -Z -c "$SIGN_IDENTITY" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | awk '/SHA-1 hash/{print $3; exit}' || true)"
+SIGN_KEYCHAIN="${UTILIX_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db}"
+SIGN_HASH="$(security find-certificate -Z -c "$SIGN_IDENTITY" "$SIGN_KEYCHAIN" 2>/dev/null | awk '/SHA-1 hash/{print $3; exit}' || true)"
 if [ -n "$SIGN_HASH" ]; then
-    codesign --force --sign "$SIGN_HASH" --timestamp=none --entitlements Utilix.entitlements "$APP"
+    codesign --force --sign "$SIGN_HASH" --keychain "$SIGN_KEYCHAIN" --timestamp=none --entitlements Utilix.entitlements "$APP"
     log "Signed with stable identity \"$SIGN_IDENTITY\", user permissions survive this update"
 elif [ "${UTILIX_ALLOW_ADHOC:-0}" = "1" ]; then
     echo "⚠️⚠️  WARNING: shipping AD-HOC signed update, every user will have to" >&2

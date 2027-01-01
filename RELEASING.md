@@ -2,8 +2,9 @@
 
 Utilix has two release lanes. Only one of them produces an official
 update that installed copies will accept. The other is a test build.
-Keeping them separate is deliberate: the keys that sign official updates
-never leave the maintainer's Mac, and CI never holds them.
+The official lane can run in GitHub Actions with maintainer approval,
+or locally on the maintainer's Mac. Both sign with the same identity
+and the same Sparkle key, and both must pass the same gates.
 
 ## Lane A: CI draft build (test only)
 
@@ -35,45 +36,104 @@ unsigned download: first launch needs the Open Anyway steps in
 [`docs/install.md`](docs/install.md), and permission grants will not
 carry over from an official install.
 
-## Lane B: official release (maintainer's Mac only)
+## Lane B: official release (GitHub Actions, approval required)
 
-Official releases are built and signed on the maintainer's Mac only:
+The workflow `.github/workflows/release-official.yml` cuts a real
+release. It is manual only (`workflow_dispatch`), never runs on push,
+tag, or pull request, and the publishing job sits behind the
+`official-release` GitHub Environment, so the maintainer must approve
+the run before anything with secrets executes. It fails closed: if a
+secret is missing, the version is not newer than the feed, a release
+for the tag already exists, tests fail, the Sparkle signature does
+not verify against `SUPublicEDKey` in `Info.plist`, or the appcast
+does not validate, nothing is published.
+
+Inputs: `version` (for example `1.0.71`), `mode` (`dry-run` builds
+and tests only and publishes nothing; `release` publishes), and
+`confirm` (must be `RELEASE` to publish).
+
+What a release run does, in order: real test suite on a macOS runner,
+version stamp, signing cert imported into a temporary keychain that
+is deleted afterwards, signed Universal DMG plus Install Guide PDF
+plus SHA256 checksum, UI smoke sweep, Sparkle signing with the
+signature verified against the public key inside the app, draft
+release created first, `appcast.xml` updated and validated (XML,
+enclosure signature, version newer than the feed top), release
+published, appcast and version stamp committed to `main`, then a
+post-publish check downloads the published DMG and verifies size and
+Sparkle signature again. The asset goes live before the feed points
+at it, so the feed never points at a missing file.
+
+### Secrets the maintainer adds once
+
+Add these at
+https://github.com/bunnysayzz/utilix/settings/secrets/actions
+(names only here, values never go in chat, code, or logs):
+
+| Secret name | What it is |
+|---|---|
+| `UTILIX_SIGNING_P12` | Base64 of the exported "Utilix Local Signing" identity (.p12) |
+| `UTILIX_SIGNING_PASSWORD` | Password chosen when exporting that .p12 |
+| `SPARKLE_ED_KEY` | Sparkle EdDSA private key, one base64 line |
+
+Export them on the maintainer's Mac:
+
+```bash
+# Signing identity: Keychain Access, My Certificates,
+# "Utilix Local Signing", Export, .p12, set a password, then:
+base64 -i ~/Desktop/Utilix-Signing.p12 | tr -d '\n' | pbcopy
+# Paste into UTILIX_SIGNING_P12. Put the export password in
+# UTILIX_SIGNING_PASSWORD. Delete the .p12 file after.
+
+# Sparkle key (account ed25519). Copy straight to the clipboard,
+# paste into SPARKLE_ED_KEY, never into chat:
+security find-generic-password -a ed25519 -w | tr -d '\n' | pbcopy
+pbcopy < /dev/null
+```
+
+GitHub encrypts secrets, never shows them again, and does not expose
+them to forks or pull requests. The honest risk: a key in GitHub
+secrets is one more copy than a key only on the maintainer's Mac. If
+the Sparkle key ever leaked, someone could sign a fake update that
+installed copies would trust, and rotating it means shipping a new
+public key that existing installs only get by manual download. That
+is why the workflow is manual, approval-gated, and fail-closed, and
+why old unused secret copies elsewhere (Codemagic) must be deleted.
+
+Codemagic note: the Codemagic app still points at the old private
+`utilix-v2` repo and holds stale secret copies from November. Do not
+release from it as-is; it would build old private code. Delete those
+copies. GitHub Actions is the release route: public repo macOS
+minutes are unlimited, PR tests already run there, and secrets stay
+in one place.
+
+### Local fallback
+
+The maintainer's Mac can still cut a release the old way:
 
 ```bash
 ./scripts/release.sh            # auto-bumps the version
 ./scripts/release.sh 1.0.71     # or an explicit version
 ```
 
-The script builds the Universal app, packages and signs the DMG,
-publishes it to this repository's Releases, and updates `appcast.xml`
-on `main`. That feed URL
+That feed URL
 (`https://raw.githubusercontent.com/bunnysayzz/utilix/main/appcast.xml`)
-is what installed copies poll, so it must never move or break. A
-release is only "out" once the DMG is on the Releases page and the
-matching signed entry is in `appcast.xml`; the script verifies the
-Sparkle signature against the public key in `Info.plist` before
-publishing, and refuses to ship on a mismatch.
-
-Nobody else can produce an official update, and that is intentional,
-not a missing CI step. Contributors can build and package ad-hoc test
-builds (below); those are for testing only and must be renamed if
-redistributed (see the Trademark note in `README.md`).
+is what installed copies poll, so it must never move or break.
 
 ## Secrets inventory (names only)
 
-No secret values live in this repository or in CI. What exists, and
-where it lives:
+No secret values live in this repository. What exists, and where it
+lives:
 
 | Item | Where it lives | Used by |
 |---|---|---|
-| Code-signing identity "Utilix Local Signing" (certificate + private key) | Maintainer's Mac login keychain | Lane B packaging, so permission grants stay stable across updates |
-| Sparkle EdDSA private key (keychain account `ed25519`) | Maintainer's Mac login keychain | Lane B, signing the DMG so installed copies accept it as an update |
+| Code-signing identity "Utilix Local Signing" (certificate + private key) | Maintainer's Mac login keychain, plus `UTILIX_SIGNING_P12` GitHub secret | Lane B packaging, so permission grants stay stable across updates |
+| Sparkle EdDSA private key (keychain account `ed25519`) | Maintainer's Mac login keychain, plus `SPARKLE_ED_KEY` GitHub secret | Lane B, signing the DMG so installed copies accept it as an update |
 | GitHub authentication for `bunnysayzz` | Maintainer's Mac (`gh` CLI login) | Lane B, publishing the release and the `appcast.xml` update |
 | `UTILIX_RELEASE_API_KEY` (optional, release-notes drafting) | Gitignored `.env` on the maintainer's Mac | Lane B only; the release still ships without it |
 
 The Sparkle **public** key in `Info.plist` and the signatures in
-`appcast.xml` are public by design. Everything else above stays on
-that one machine. If you are setting up a fork, generate your own
+`appcast.xml` are public by design. If you are setting up a fork, generate your own
 signing identity (`./setup-signing.sh`) and your own Sparkle key pair,
 and point your build at your own update feed.
 

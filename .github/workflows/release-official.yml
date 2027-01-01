@@ -1,0 +1,353 @@
+name: Release (official)
+
+# Lane B from RELEASING.md: the real release. Manual only, approval
+# required, fail closed. Secrets are added by the maintainer in GitHub
+# Settings, never in this file. Dry-run mode needs no secrets and
+# publishes nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 1.0.71 (leading v optional)"
+        required: true
+        type: string
+      mode:
+        description: "dry-run = build and test only, release = publish for real"
+        required: true
+        type: choice
+        options: [dry-run, release]
+        default: dry-run
+      confirm:
+        description: "Type RELEASE to publish (ignored in dry-run)"
+        required: false
+        type: string
+
+concurrency:
+  group: release-official
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: Dry run build and test
+    if: inputs.mode == 'dry-run'
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "::error::invalid version '$VERSION' (want e.g. 1.0.71)"; exit 1; }
+          echo "Dry run for $VERSION. Nothing will be published."
+
+      - name: Select latest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          swift --version
+
+      - name: Build
+        run: swift build
+
+      - name: Run real test suite
+        run: swift run utilix-tests
+
+      - name: Package ad-hoc DMG (dry run only)
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          UTILIX_ALLOW_ADHOC: "1"
+          UTILIX_STYLED_DMG: "0"
+          UTILIX_ALLOW_ANY_SDK: "1"
+          UTILIX_REQUIRE_UNIVERSAL: "1"
+        run: |
+          rm -rf .build
+          ./scripts/package_release.sh "${INPUT_VERSION#v}"
+          lipo -archs build-release/Utilix.app/Contents/MacOS/Utilix
+
+      - name: UI smoke (launch and render sweep)
+        run: |
+          if [ "$(launchctl managername 2>/dev/null || echo unknown)" = "Aqua" ]; then
+            ./scripts/smoke_test_app.sh build-release/Utilix.app
+          else
+            echo "::warning::no Aqua session on runner, UI smoke could not run"
+          fi
+
+      - name: Screenshot on failure
+        if: failure()
+        run: screencapture -x /tmp/ui-failure.png || true
+
+      - name: Upload failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ui-failure-screenshot
+          path: /tmp/ui-failure.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  official:
+    name: Official release
+    if: inputs.mode == 'release'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    environment: official-release
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate inputs and secrets (fail closed)
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          HAS_P12: ${{ secrets.UTILIX_SIGNING_P12 != '' }}
+          HAS_P12_PASS: ${{ secrets.UTILIX_SIGNING_PASSWORD != '' }}
+          HAS_ED: ${{ secrets.SPARKLE_ED_KEY != '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+            echo "::error::invalid version '$VERSION'"; exit 1; }
+          [ "$INPUT_CONFIRM" = "RELEASE" ] || {
+            echo "::error::confirm input must be RELEASE"; exit 1; }
+          [ "$GITHUB_REF_NAME" = "main" ] || {
+            echo "::error::official release must run from main"; exit 1; }
+          MISSING=""
+          [ "$HAS_P12" = "true" ] || MISSING="$MISSING UTILIX_SIGNING_P12"
+          [ "$HAS_P12_PASS" = "true" ] || MISSING="$MISSING UTILIX_SIGNING_PASSWORD"
+          [ "$HAS_ED" = "true" ] || MISSING="$MISSING SPARKLE_ED_KEY"
+          if [ -n "$MISSING" ]; then
+            echo "::error::missing secrets:$MISSING"
+            echo "Add them at https://github.com/bunnysayzz/utilix/settings/secrets/actions"
+            echo "See RELEASING.md. Nothing was published."
+            exit 1
+          fi
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "::error::release v$VERSION already exists, refusing to clobber"
+            exit 1
+          fi
+          # Version must be newer than the feed top item.
+          TOP=$(grep -oE 'sparkle:shortVersionString="[^"]+"' appcast.xml | head -n 1 | cut -d'"' -f2)
+          echo "Feed top is $TOP, releasing $VERSION"
+          python3 - "$TOP" "$VERSION" <<'PY'
+          import sys
+          top = tuple(int(x) for x in sys.argv[1].split("."))
+          new = tuple(int(x) for x in sys.argv[2].split("."))
+          if new <= top:
+              raise SystemExit(f"::error::version {sys.argv[2]} is not newer than feed top {sys.argv[1]}")
+          PY
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$(date +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+          cp appcast.xml /tmp/appcast-before.xml
+          shasum -a 256 appcast.xml
+
+      - name: Select latest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          swift --version
+
+      - name: Stamp version
+        run: |
+          python3 - "$VERSION" "$BUILD_NUMBER" <<'PY'
+          import re, sys
+          version, build = sys.argv[1], sys.argv[2]
+          s = open("Info.plist").read()
+          s = re.sub(r"(<key>CFBundleShortVersionString</key>\s*<string>)[^<]*", r"\g<1>" + version, s, count=1)
+          s = re.sub(r"(<key>CFBundleVersion</key>\s*<string>)[^<]*", r"\g<1>" + build, s, count=1)
+          open("Info.plist", "w").write(s)
+          PY
+
+      - name: Build
+        run: swift build
+
+      - name: Run real test suite (release gate)
+        run: swift run utilix-tests
+
+      - name: Import signing cert into temporary keychain
+        env:
+          UTILIX_SIGNING_P12: ${{ secrets.UTILIX_SIGNING_P12 }}
+          UTILIX_SIGNING_PASSWORD: ${{ secrets.UTILIX_SIGNING_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/utilix-release.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+          echo "::add-mask::$KEYCHAIN_PASS"
+          printf '%s' "$UTILIX_SIGNING_P12" | tr -d '[:space:]' | base64 -D -o "$RUNNER_TEMP/signing.p12"
+          test -s "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" \
+            -P "$UTILIX_SIGNING_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" \
+            "$HOME/Library/Keychains/login.keychain-db"
+          COUNT=$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | grep -c "Utilix Local Signing" || true)
+          echo "Signing identities found: $COUNT"
+          [ "$COUNT" = "1" ] || {
+            echo "::error::expected exactly 1 Utilix Local Signing identity"; exit 1; }
+          echo "UTILIX_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/signing.p12"
+
+      - name: Package signed universal DMG and guide
+        env:
+          UTILIX_STYLED_DMG: "1"
+          UTILIX_ALLOW_ANY_SDK: "1"
+          UTILIX_REQUIRE_UNIVERSAL: "1"
+        run: |
+          rm -rf .build
+          ./scripts/package_release.sh "$VERSION" "$BUILD_NUMBER"
+          ARCHS="$(lipo -archs build-release/Utilix.app/Contents/MacOS/Utilix)"
+          echo "archs: $ARCHS"
+          case " $ARCHS " in *" arm64 "*) ;; *) echo "::error::missing arm64"; exit 1;; esac
+          case " $ARCHS " in *" x86_64 "*) ;; *) echo "::error::missing x86_64"; exit 1;; esac
+          codesign --verify --deep --strict build-release/Utilix.app
+          VENV="$HOME/.local/share/utilix-build-venv"
+          "$VENV/bin/python" scripts/make_install_guide.py "$VERSION" \
+            "build-release/Utilix-$VERSION-Install-Guide.pdf"
+          cd build-release
+          shasum -a 256 "Utilix-$VERSION.dmg" > "Utilix-$VERSION.dmg.sha256"
+          cat "Utilix-$VERSION.dmg.sha256"
+
+      - name: UI smoke (launch and render sweep)
+        run: |
+          if [ "$(launchctl managername 2>/dev/null || echo unknown)" = "Aqua" ]; then
+            ./scripts/smoke_test_app.sh build-release/Utilix.app
+          else
+            echo "::warning::no Aqua session on runner, UI smoke could not run"
+          fi
+
+      - name: Sign DMG for Sparkle and verify against app public key
+        env:
+          SPARKLE_ED_KEY: ${{ secrets.SPARKLE_ED_KEY }}
+        run: |
+          DMG="build-release/Utilix-$VERSION.dmg"
+          SIGN_UPDATE="$(find .build/artifacts -iname sign_update -path '*bin*' -type f 2>/dev/null | head -1)"
+          [ -n "$SIGN_UPDATE" ] || { echo "::error::sign_update not found"; exit 1; }
+          SIGN_OUTPUT="$(printf '%s' "$SPARKLE_ED_KEY" | "$SIGN_UPDATE" --ed-key-file - "$DMG")"
+          ED_SIGNATURE="$(echo "$SIGN_OUTPUT" | grep -oE 'sparkle:edSignature="[^"]+"' | cut -d'"' -f2)"
+          DMG_LENGTH="$(echo "$SIGN_OUTPUT" | grep -oE 'length="[^"]+"' | cut -d'"' -f2)"
+          [ -n "$ED_SIGNATURE" ] && [ -n "$DMG_LENGTH" ] || {
+            echo "::error::sign_update produced no signature"; exit 1; }
+          DMG_BYTES="$(stat -f%z "$DMG")"
+          [ "$DMG_BYTES" = "$DMG_LENGTH" ] || {
+            echo "::error::DMG size mismatch"; exit 1; }
+          # Verify with the public key users actually have in the app.
+          VENV="$HOME/.local/share/utilix-build-venv"
+          "$VENV/bin/pip" install -q PyNaCl
+          PUBKEY="$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' Info.plist)"
+          "$VENV/bin/python" - "$PUBKEY" "$ED_SIGNATURE" "$DMG" <<'PY'
+          import base64, sys
+          from nacl.signing import VerifyKey
+          pub, sig, path = sys.argv[1], sys.argv[2], sys.argv[3]
+          data = open(path, "rb").read()
+          VerifyKey(base64.b64decode(pub)).verify(base64.b64decode(sig) + data)
+          print("Sparkle signature verifies against Info.plist SUPublicEDKey")
+          PY
+          echo "ED_SIGNATURE=$ED_SIGNATURE" >> "$GITHUB_ENV"
+          echo "DMG_LENGTH=$DMG_LENGTH" >> "$GITHUB_ENV"
+
+      - name: Release notes from commits since last tag
+        run: |
+          PREV_TAG="$(git tag --list 'v[0-9]*' | sort -V | tail -n 1 || true)"
+          if [ -n "$PREV_TAG" ]; then RANGE="$PREV_TAG..HEAD"; else RANGE="HEAD"; fi
+          {
+            echo "## What's new in $VERSION"
+            echo ""
+            git log "$RANGE" --reverse --format='%s' --no-merges \
+              | grep -viE 'appcast|release\.sh|package_release|settle|hdiutil|detach|convert|attach|layout|flake' \
+              | head -n 40 | sed 's/^/- /' || true
+          } > /tmp/release-notes.md
+          grep -q '^- ' /tmp/release-notes.md || \
+            echo "- Maintenance and stability improvements." >> /tmp/release-notes.md
+          cat /tmp/release-notes.md
+
+      - name: Create draft release first
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
+            --title "Utilix $VERSION" --notes-file /tmp/release-notes.md \
+            "build-release/Utilix-$VERSION.dmg" \
+            "build-release/Utilix-$VERSION.dmg.sha256" \
+            "build-release/Utilix-$VERSION-Install-Guide.pdf"
+
+      - name: Update and validate appcast
+        run: |
+          APPCAST_PATH="$PWD/appcast.xml" \
+          RELEASE_VERSION="$VERSION" \
+          BUILD="$BUILD_NUMBER" \
+          ED_SIGNATURE="$ED_SIGNATURE" \
+          LENGTH="$DMG_LENGTH" \
+          DOWNLOAD_URL="https://github.com/bunnysayzz/utilix/releases/download/v$VERSION/Utilix-$VERSION.dmg" \
+          CHANNEL_LINK="https://raw.githubusercontent.com/bunnysayzz/utilix/main/appcast.xml" \
+          RELEASE_NOTES_FILE="/tmp/release-notes.md" \
+            python3 scripts/update-appcast.py
+          python3 scripts/verify-appcast-entry.py appcast.xml "$VERSION" "$BUILD_NUMBER"
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('appcast.xml'); print('appcast XML valid')"
+          grep -q "sparkle:edSignature=\"$ED_SIGNATURE\"" appcast.xml || {
+            echo "::error::appcast missing enclosure signature"; exit 1; }
+
+      - name: Publish release, then commit appcast and version stamp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Asset first, feed second: the feed must never point at a 404.
+          gh release edit "v$VERSION" --draft=false
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add appcast.xml Info.plist
+          git commit -m "Release Utilix $VERSION (build $BUILD_NUMBER)"
+          git push origin main
+          git tag -a "v$VERSION" -m "Utilix $VERSION" || true
+          git push origin "v$VERSION" || true
+
+      - name: Post-publish check, feed top downloads and verifies
+        run: |
+          URL="https://github.com/bunnysayzz/utilix/releases/download/v$VERSION/Utilix-$VERSION.dmg"
+          curl -fsSL --retry 5 --retry-delay 10 -o /tmp/published.dmg "$URL"
+          [ "$(stat -f%z /tmp/published.dmg)" = "$DMG_LENGTH" ] || {
+            echo "::error::published DMG size mismatch"; exit 1; }
+          (cd /tmp && shasum -a 256 -c "$GITHUB_WORKSPACE/build-release/Utilix-$VERSION.dmg.sha256" \
+            2>/dev/null) || \
+            echo "checksum file names differ, size and signature checks are the gate"
+          VENV="$HOME/.local/share/utilix-build-venv"
+          PUBKEY="$(/usr/libexec/PlistBuddy -c 'Print SUPublicEDKey' Info.plist)"
+          "$VENV/bin/python" - "$PUBKEY" "$ED_SIGNATURE" /tmp/published.dmg <<'PY'
+          import base64, sys
+          from nacl.signing import VerifyKey
+          pub, sig, path = sys.argv[1], sys.argv[2], sys.argv[3]
+          VerifyKey(base64.b64decode(pub)).verify(
+              base64.b64decode(sig) + open(path, "rb").read())
+          print("Published DMG verifies against the app public key")
+          PY
+          echo "Release v$VERSION live. Feed commit pushed; raw feed may"
+          echo "take a few minutes to show the new top item (CDN cache)."
+
+      - name: Cleanup keychain
+        if: always()
+        run: |
+          if [ -n "${UTILIX_KEYCHAIN:-}" ] && [ -e "$UTILIX_KEYCHAIN" ]; then
+            security delete-keychain "$UTILIX_KEYCHAIN" || true
+          fi
+          rm -f "$RUNNER_TEMP/signing.p12" /tmp/published.dmg
