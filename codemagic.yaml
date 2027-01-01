@@ -14,3 +14,42 @@ workflows:
         script: swift build
       - name: Run test suite
         script: swift run utilix-tests
+
+  # Official release lane. Manual trigger only, dry-run by default.
+  # The Codemagic app points at private utilix-v2 because the signing
+  # secrets live there (env group "utilix"), so this workflow always
+  # clones PUBLIC bunnysayzz/utilix main fresh and builds that. Old
+  # private code can never ship from here. Same file in both repos.
+  #
+  # Trigger with environment variables:
+  #   RELEASE_VERSION  e.g. 1.0.71
+  #   RELEASE_MODE     dry-run (default) or release
+  #   RELEASE_CONFIRM  RELEASE (required only for a real release)
+  utilix-official-release:
+    name: Utilix official release
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      groups:
+        - utilix
+      # No RELEASE_* vars here on purpose: the script defaults to
+      # dry-run, and trigger-time variables set the real values.
+    scripts:
+      - name: Clone public utilix main
+        script: |
+          set -euo pipefail
+          rm -rf "$HOME/utilix-public-release"
+          git clone --branch main https://github.com/bunnysayzz/utilix.git \
+            "$HOME/utilix-public-release"
+          cd "$HOME/utilix-public-release"
+          echo "Public main commit: $(git rev-parse HEAD)"
+      - name: Release gates and package
+        script: |
+          set -euo pipefail
+          cd "$HOME/utilix-public-release"
+          bash scripts/codemagic_release.sh
+    artifacts:
+      - $HOME/utilix-public-release/build-release/*.dmg
+      - $HOME/utilix-public-release/build-release/*.sha256
+      - $HOME/utilix-public-release/build-release/*Install-Guide.pdf
