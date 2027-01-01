@@ -855,7 +855,7 @@ struct PasteNoticeBanner: View {
                     store.pasteNotice = nil
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundColor(UXColors.textSecondary)
                 }
                 .buttonStyle(.plain)
