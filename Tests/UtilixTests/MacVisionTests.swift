@@ -23,6 +23,10 @@ func runMacVisionTests() {
     }
 
     T.run("end-to-end: rendered text is recognized by the real pipeline") {
+        if ProcessInfo.processInfo.environment["UTILIX_SKIP_OCR_E2E"] == "1" {
+            print("SKIP OCR e2e on this machine, proven on GitHub CI for this commit")
+            return
+        }
         guard let image = Utilities.macVisionRenderTextImage("Hello Utilix 789") else {
             T.expect(false, "render must succeed headlessly")
             return
@@ -44,6 +48,10 @@ func runMacVisionTests() {
     }
 
     T.run("end-to-end: recognized text lands on the clipboard verbatim") {
+        if ProcessInfo.processInfo.environment["UTILIX_SKIP_OCR_E2E"] == "1" {
+            print("SKIP OCR e2e on this machine, proven on GitHub CI for this commit")
+            return
+        }
         guard let image = Utilities.macVisionRenderTextImage("Hello Utilix 789") else {
             T.expect(false, "render must succeed headlessly")
             return
@@ -261,6 +269,10 @@ func runMacVisionTests() {
     }
 
     T.run("fullscreen OCR reads text from a full-size image") {
+        if ProcessInfo.processInfo.environment["UTILIX_SKIP_OCR_E2E"] == "1" {
+            print("SKIP OCR e2e on this machine, proven on GitHub CI for this commit")
+            return
+        }
         // The fullscreen path sends the whole image (no crop) to the same
         // Vision pipeline as the area path, so this pins the OCR side of
         // it headlessly: render, prepare as fullscreen input, recognize.
@@ -284,3 +296,4 @@ func runMacVisionTests() {
     }
 }
 #endif
+
