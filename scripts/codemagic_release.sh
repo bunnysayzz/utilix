@@ -170,6 +170,11 @@ codesign --force --sign "$SIGN_HASH" --keychain "$KEYCHAIN" --timestamp=none "$W
 codesign --verify --strict "$WORK/dummy" || fail "dummy codesign verify failed"
 echo "codesign proof passed"
 
+python3 -c "import ds_store" 2>/dev/null \
+  || python3 -m pip install -q --user ds-store \
+  || python3 -m pip install -q --break-system-packages ds-store
+python3 -c "import ds_store" || fail "ds-store python package missing"
+
 export UTILIX_KEYCHAIN="$KEYCHAIN"
 export UTILIX_STYLED_DMG=1
 export UTILIX_ALLOW_ANY_SDK=1
