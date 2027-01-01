@@ -36,6 +36,47 @@ enum PasteBackDecision: Equatable {
 
 /// What a pick did, so the surface that hosted it knows whether to
 /// hide now, hide after the copied flash, or stay open with the notice.
+/// Why a pick copied instead of pasting, in one short line with at
+/// most one button. The old banner was a paragraph of System Settings
+/// directions with no way to act on it; that is the frustration this
+/// replaces. Pure values, unit-tested.
+enum PasteNoticeKind: Equatable, Hashable {
+    /// PostEvent access missing and Accessibility not granted either:
+    /// one tap opens the exact Settings pane.
+    case permission
+    /// Accessibility already reads granted but PostEvent still reads
+    /// false. macOS freezes the PostEvent verdict for the life of the
+    /// process, so the toggle being on changes nothing until relaunch.
+    /// One tap restarts Utilix.
+    case restartToApply
+    /// Running from Desktop/Downloads/a mounted DMG: a test copy with
+    /// its own TCC identity. Granting it permission creates the
+    /// duplicate-entry trap; the installed app is the one to use.
+    case testCopy
+    case secureInput
+    case other
+}
+
+enum PasteNoticeAction: Equatable {
+    case openAccessibilitySettings
+    case restartUtilix
+    case openInstalledUtilix
+
+    var buttonTitle: String {
+        switch self {
+        case .openAccessibilitySettings: return "Open Settings"
+        case .restartUtilix: return "Restart Utilix"
+        case .openInstalledUtilix: return "Open Installed App"
+        }
+    }
+}
+
+struct PasteNoticeContent: Equatable {
+    let text: String
+    let kind: PasteNoticeKind
+    let action: PasteNoticeAction?
+}
+
 enum PastePickResult: Equatable {
     /// Paste is in flight: hide the surface immediately.
     case pasting
@@ -56,6 +97,42 @@ enum PasteBack {
         if secureInput { return .secureInput }
         if !postEventAccess { return .permissionMissing }
         return .paste
+    }
+
+    /// A copy running outside /Applications is a test copy (Desktop,
+    /// Downloads, mounted DMG, build folder). It has a different code
+    /// signature, so macOS treats its permission as a different app
+    /// and the Accessibility list grows a duplicate Utilix entry.
+    static func isTestCopyPath(_ bundlePath: String) -> Bool {
+        !bundlePath.hasPrefix("/Applications/")
+    }
+
+    /// The one-tap notice for a permission-blocked pick. Order: test
+    /// copy first (never send the user to grant it anything), then the
+    /// already-granted-but-frozen case (restart is the real fix), then
+    /// the plain missing grant (Settings deep link).
+    static func permissionNotice(axTrusted: Bool,
+                                 bundlePath: String) -> PasteNoticeContent {
+        if isTestCopyPath(bundlePath) {
+            return PasteNoticeContent(
+                text: "Copied. This is the test copy. Use the installed Utilix to auto-paste.",
+                kind: .testCopy, action: .openInstalledUtilix)
+        }
+        if axTrusted {
+            return PasteNoticeContent(
+                text: "Copied. Restart Utilix to finish permission.",
+                kind: .restartToApply, action: .restartUtilix)
+        }
+        return PasteNoticeContent(
+            text: "Copied. Turn on Accessibility to auto-paste.",
+            kind: .permission, action: .openAccessibilitySettings)
+    }
+
+    /// Once the user dismisses a notice kind, later picks in the same
+    /// session copy quietly instead of nagging on every pick.
+    static func shouldShowNotice(kind: PasteNoticeKind,
+                                 dismissed: Set<PasteNoticeKind>) -> Bool {
+        !dismissed.contains(kind)
     }
 
     /// Option+click / Option+Enter copies only (the Maccy convention,
@@ -193,7 +270,7 @@ final class PasteBackEngine {
     private var generation = 0
 
     func start(target: NSRunningApplication, cursorBackCount: Int,
-               onAbort: @escaping (String) -> Void) {
+               onAbort: @escaping (PasteNoticeContent) -> Void) {
         generation += 1
         let gen = generation
         Self.isPending = true
@@ -208,12 +285,12 @@ final class PasteBackEngine {
     private func ensureFrontmost(gen: Int, target: NSRunningApplication,
                                  cursorBackCount: Int, deadline: Date,
                                  activatedAt: Date?,
-                                 onAbort: @escaping (String) -> Void) {
+                                 onAbort: @escaping (PasteNoticeContent) -> Void) {
         guard gen == generation else { return }
         if target.isTerminated {
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied. The app you came from quit, so nothing was pasted. "
-                + "Press Cmd+V where you want it.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteNoticeContent(
+                text: "Copied. That app quit. Press Cmd+V.",
+                kind: .other, action: nil))
             return
         }
         let front = NSWorkspace.shared.frontmostApplication
@@ -235,16 +312,15 @@ final class PasteBackEngine {
         // switched to would be worse than not pasting.
         if let front, front.bundleIdentifier != Bundle.main.bundleIdentifier,
            let activatedAt, Date() > activatedAt.addingTimeInterval(0.3) {
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied. You switched apps, so Utilix did not paste. "
-                + "Press Cmd+V where you want it.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteNoticeContent(
+                text: "Copied. You switched apps. Press Cmd+V.",
+                kind: .other, action: nil))
             return
         }
         if Date() > deadline {
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied, but \(target.localizedName ?? "the app you came from") "
-                + "did not come to the front, so nothing was pasted. "
-                + "Press Cmd+V where you want it.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteNoticeContent(
+                text: "Copied. \(target.localizedName ?? "That app") did not come forward. Press Cmd+V.",
+                kind: .other, action: nil))
             return
         }
         var nextActivatedAt = activatedAt
@@ -284,7 +360,7 @@ final class PasteBackEngine {
     /// either way, so a timeout still posts.
     private func waitForModifiers(gen: Int, target: NSRunningApplication,
                                   cursorBackCount: Int, deadline: Date,
-                                  onAbort: @escaping (String) -> Void) {
+                                  onAbort: @escaping (PasteNoticeContent) -> Void) {
         guard gen == generation else { return }
         let held = CGEventSource.flagsState(.combinedSessionState)
             .intersection([.maskShift, .maskAlternate, .maskControl, .maskCommand])
@@ -302,30 +378,30 @@ final class PasteBackEngine {
 
     private func postChord(gen: Int, target: NSRunningApplication,
                            cursorBackCount: Int,
-                           onAbort: @escaping (String) -> Void) {
+                           onAbort: @escaping (PasteNoticeContent) -> Void) {
         guard gen == generation else { return }
         // Last-moment re-checks: focus or Secure Input can change while
         // we wait, and posting into Utilix or a password field is the
         // exact failure this file exists to prevent.
         let front = NSWorkspace.shared.frontmostApplication
         guard isFrontmost(front, target: target) else {
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied. Focus moved before the paste, so Utilix did not "
-                + "paste. Press Cmd+V where you want it.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteNoticeContent(
+                text: "Copied. Focus moved. Press Cmd+V.",
+                kind: .other, action: nil))
             return
         }
         if IsSecureEventInputEnabled() {
             let holder = PasteBack.secureInputHolderName()
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied. Secure Input turned on"
-                + (holder.map { " in \($0)" } ?? "")
-                + ", so Utilix cannot paste for you. Press Cmd+V yourself.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteNoticeContent(
+                text: "Copied. Secure Input is on"
+                    + (holder.map { " in \($0)" } ?? "") + ". Press Cmd+V.",
+                kind: .secureInput, action: nil))
             return
         }
         guard CGPreflightPostEventAccess() else {
-            abort(gen: gen, onAbort: onAbort, message:
-                "Copied. Event-post access is off, so Utilix cannot paste "
-                + "for you. Press Cmd+V yourself.")
+            abort(gen: gen, onAbort: onAbort, notice: PasteBack.permissionNotice(
+                axTrusted: AccessibilityPermission.isTrusted(),
+                bundlePath: Bundle.main.bundlePath))
             return
         }
 
@@ -380,7 +456,8 @@ final class PasteBackEngine {
         event.post(tap: .cgSessionEventTap)
     }
 
-    private func abort(gen: Int, onAbort: (String) -> Void, message: String) {
+    private func abort(gen: Int, onAbort: (PasteNoticeContent) -> Void,
+                       notice: PasteNoticeContent) {
         guard gen == generation else { return }
         Self.isPending = false
         // If Utilix is still frontmost with nothing on screen, hand
@@ -390,6 +467,6 @@ final class PasteBackEngine {
         if NSApp.isActive, !anyWindowUp {
             NSApplication.shared.hide(nil)
         }
-        onAbort(message)
+        onAbort(notice)
     }
 }

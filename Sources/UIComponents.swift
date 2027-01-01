@@ -843,7 +843,7 @@ struct PasteNoticeBanner: View {
 
     var body: some View {
         if let notice = store.pasteNotice {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(UXColors.accentWarning)
@@ -851,8 +851,16 @@ struct PasteNoticeBanner: View {
                     .font(.system(size: 11))
                     .foregroundColor(UXColors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let action = store.pasteNoticeAction {
+                    Button(action.buttonTitle) {
+                        store.performPasteNoticeAction()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityLabel(action.buttonTitle)
+                }
                 Button {
-                    store.pasteNotice = nil
+                    store.dismissPasteNotice()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
@@ -875,6 +883,12 @@ struct PasteNoticeBanner: View {
             .padding(.vertical, 4)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityElement(children: .combine)
+            .task(id: notice) {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                if !Task.isCancelled, store.pasteNotice == notice {
+                    store.clearPasteNotice()
+                }
+            }
         }
     }
 }

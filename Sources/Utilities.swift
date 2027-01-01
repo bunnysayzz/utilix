@@ -248,7 +248,116 @@ class Utilities: NSObject, ObservableObject {
     /// banner in the palette and the menu-bar dropdown; nil when the
     /// last pick pasted or copied on purpose. Never a silent failure.
     @Published var pasteNotice: String? = nil
+    @Published private(set) var pasteNoticeKind: PasteNoticeKind? = nil
+    @Published private(set) var pasteNoticeAction: PasteNoticeAction? = nil
+    /// Notice kinds the user dismissed this session: later picks of the
+    /// same kind copy quietly instead of nagging on every pick.
+    private var dismissedPasteNoticeKinds: Set<PasteNoticeKind> = []
+    private var isRestartingForPermission = false
     private let pasteBackEngine = PasteBackEngine()
+
+    /// Show a paste notice unless this kind was dismissed this session.
+    /// Returns true when shown (caller stays open), false when the pick
+    /// should just copy and hide.
+    @discardableResult
+    func showPasteNotice(_ content: PasteNoticeContent) -> Bool {
+        guard PasteBack.shouldShowNotice(
+            kind: content.kind, dismissed: dismissedPasteNoticeKinds)
+        else {
+            clearPasteNotice()
+            return false
+        }
+        pasteNotice = content.text
+        pasteNoticeKind = content.kind
+        pasteNoticeAction = content.action
+        return true
+    }
+
+    func clearPasteNotice() {
+        pasteNotice = nil
+        pasteNoticeKind = nil
+        pasteNoticeAction = nil
+    }
+
+    /// Banner X: remember the kind so it does not nag again this session.
+    func dismissPasteNotice() {
+        if let pasteNoticeKind {
+            dismissedPasteNoticeKinds.insert(pasteNoticeKind)
+        }
+        clearPasteNotice()
+    }
+
+    /// Banner button: the one tap that fixes it.
+    func performPasteNoticeAction() {
+        switch pasteNoticeAction {
+        case .openAccessibilitySettings:
+            // Ask macOS first so Utilix is in the list, then deep-link
+            // to the exact pane. No hunting through System Settings.
+            if !CGPreflightPostEventAccess() {
+                _ = CGRequestPostEventAccess()
+            }
+            AccessibilityPermission.openSettings()
+        case .restartUtilix:
+            restartUtilix()
+        case .openInstalledUtilix:
+            openInstalledUtilix()
+        case nil:
+            break
+        }
+    }
+
+    /// Relaunch in place: macOS freezes the PostEvent verdict per
+    /// process, so a fresh process is what makes a granted toggle work.
+    func restartUtilix() {
+        guard !isRestartingForPermission else { return }
+        isRestartingForPermission = true
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(
+            at: Bundle.main.bundleURL, configuration: config
+        ) { [weak self] _, error in
+            DispatchQueue.main.async {
+                if error == nil {
+                    NSApp.terminate(nil)
+                } else {
+                    self?.isRestartingForPermission = false
+                }
+            }
+        }
+    }
+
+    /// Test copy escape: open the installed app, then quit this copy so
+    /// only one Utilix (and one permission entry) is in play.
+    func openInstalledUtilix() {
+        let installed = URL(fileURLWithPath: "/Applications/Utilix.app")
+        guard FileManager.default.fileExists(atPath: installed.path) else {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            return
+        }
+        NSWorkspace.shared.openApplication(
+            at: installed, configuration: NSWorkspace.OpenConfiguration()
+        ) { _, error in
+            DispatchQueue.main.async {
+                if error == nil { NSApp.terminate(nil) }
+            }
+        }
+    }
+
+    /// Live re-check when the app becomes active again (returning from
+    /// System Settings): a grant that landed clears the banner, a grant
+    /// macOS froze turns it into the one-tap Restart notice. Never a
+    /// stale cached no.
+    func refreshPastePermissionNotice() {
+        guard let kind = pasteNoticeKind,
+              kind == .permission || kind == .restartToApply else { return }
+        if CGPreflightPostEventAccess() {
+            clearPasteNotice()
+            return
+        }
+        showPasteNotice(PasteBack.permissionNotice(
+            axTrusted: AccessibilityPermission.isTrusted(),
+            bundlePath: Bundle.main.bundlePath))
+    }
     /// CGRequestPostEventAccess fires at most once per process, like
     /// the Accessibility prompt; repeats explain inline instead.
     private var didRequestPostEventAccess = false
@@ -3863,6 +3972,8 @@ class Utilities: NSObject, ObservableObject {
                                        copyOnly: Bool = false) -> PastePickResult {
         guard item.payload == .text || item.payload == .rtf,
               let out = transform.apply(item.text) else {
+            pasteNoticeKind = .other
+            pasteNoticeAction = nil
             pasteNotice = "That transform does not apply to this item, "
                 + "so nothing was copied or pasted."
             return .blockedNotice
@@ -4247,7 +4358,7 @@ class Utilities: NSObject, ObservableObject {
     func beginPasteBack(copyOnly: Bool,
                         cursorBackCount: Int = 0) -> PastePickResult {
         if copyOnly {
-            pasteNotice = nil
+            clearPasteNotice()
             return .copiedOnly
         }
         let target = resolvePasteTarget()
@@ -4257,37 +4368,40 @@ class Utilities: NSObject, ObservableObject {
             secureInput: IsSecureEventInputEnabled()) {
         case .paste:
             guard let target else { return .copiedOnly }
-            pasteNotice = nil
+            clearPasteNotice()
             pasteBackEngine.start(target: target,
-                                  cursorBackCount: cursorBackCount) { [weak self] message in
-                self?.pasteNotice = message
+                                  cursorBackCount: cursorBackCount) { [weak self] notice in
+                self?.showPasteNotice(notice)
                 AppNotifications.send(title: "Copied, not pasted",
-                                      body: message, sound: false,
+                                      body: notice.text, sound: false,
                                       category: .permissions)
             }
             return .pasting
         case .noTarget:
             // Utilix itself was frontmost and nothing was captured:
             // copy mode. The caller hides like a normal copy.
-            pasteNotice = nil
+            clearPasteNotice()
             return .copiedOnly
         case .secureInput:
             let holder = PasteBack.secureInputHolderName()
-            pasteNotice = "Copied. Secure Input is on"
-                + (holder.map { " in \($0)" } ?? " (a password field or secure keyboard entry)")
-                + ", so Utilix cannot paste for you. "
-                + "Close this and press Cmd+V to paste yourself."
-            return .blockedNotice
+            let shown = showPasteNotice(PasteNoticeContent(
+                text: "Copied. Secure Input is on"
+                    + (holder.map { " in \($0)" } ?? "") + ". Press Cmd+V.",
+                kind: .secureInput, action: nil))
+            return shown ? .blockedNotice : .copiedOnly
         case .permissionMissing:
-            pasteNotice = "Copied. To paste automatically, allow Utilix in "
-                + "System Settings, Privacy and Security, Accessibility. "
-                + "If it is already on, toggle it off and on, then restart "
-                + "Utilix. Press Cmd+V to paste now."
-            if !didRequestPostEventAccess {
+            // Live reads, never cached: PostEvent gates the post, AX
+            // trust tells us whether this is a missing grant or the
+            // frozen-verdict restart case, and the bundle path tells us
+            // if this is a test copy that must not be granted anything.
+            let notice = PasteBack.permissionNotice(
+                axTrusted: AccessibilityPermission.isTrusted(),
+                bundlePath: Bundle.main.bundlePath)
+            if notice.kind != .testCopy, !didRequestPostEventAccess {
                 didRequestPostEventAccess = true
                 _ = CGRequestPostEventAccess()
             }
-            return .blockedNotice
+            return showPasteNotice(notice) ? .blockedNotice : .copiedOnly
         }
     }
 
@@ -7411,6 +7525,7 @@ class Utilities: NSObject, ObservableObject {
             // Returning from System Settings with a fresh Accessibility grant
             // auto-starts snippet expansion (no manual OFF→ON needed).
             self?.retrySnippetExpansionAfterActivation()
+            self?.refreshPastePermissionNotice()
         }
         
         // Set up real-time Launch Services monitoring

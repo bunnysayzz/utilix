@@ -156,5 +156,54 @@ func runPasteBackTests() {
         T.expectEqual(resolved, SnippetPickText(text: "plain snippet",
                                                  cursorBackCount: 0))
     }
+
+    T.run("permission notice: missing grant is one tap to Settings") {
+        let notice = PasteBack.permissionNotice(
+            axTrusted: false, bundlePath: "/Applications/Utilix.app")
+        T.expectEqual(notice.kind, .permission)
+        T.expectEqual(notice.action, .openAccessibilitySettings)
+        T.expect(notice.text.count < 60, "short banner, got: \(notice.text)")
+    }
+
+    T.run("permission notice: already granted means restart, not Settings") {
+        // Accessibility on but PostEvent frozen false for this process:
+        // sending the user back to the toggle is the frustration loop.
+        let notice = PasteBack.permissionNotice(
+            axTrusted: true, bundlePath: "/Applications/Utilix.app")
+        T.expectEqual(notice.kind, .restartToApply)
+        T.expectEqual(notice.action, .restartUtilix)
+    }
+
+    T.run("permission notice: test copy never gets sent to Settings") {
+        for path in ["/Users/x/Desktop/Utilix.app",
+                     "/Users/x/Downloads/Utilix.app",
+                     "/Volumes/Utilix/Utilix.app"] {
+            let notice = PasteBack.permissionNotice(
+                axTrusted: false, bundlePath: path)
+            T.expectEqual(notice.kind, .testCopy)
+            T.expectEqual(notice.action, .openInstalledUtilix)
+        }
+        // Even with Accessibility granted, a test copy is a test copy.
+        T.expectEqual(
+            PasteBack.permissionNotice(
+                axTrusted: true,
+                bundlePath: "/Users/x/Desktop/Utilix.app").kind,
+            .testCopy)
+        T.expectFalse(PasteBack.isTestCopyPath("/Applications/Utilix.app"),
+                      "installed app is not a test copy")
+    }
+
+    T.run("dismissed notice kind does not nag again this session") {
+        T.expect(PasteBack.shouldShowNotice(kind: .permission, dismissed: []),
+                 "first time shows")
+        T.expectFalse(
+            PasteBack.shouldShowNotice(kind: .permission,
+                                       dismissed: [.permission]),
+            "dismissed kind stays quiet")
+        T.expect(
+            PasteBack.shouldShowNotice(kind: .secureInput,
+                                       dismissed: [.permission]),
+            "other kinds still show")
+    }
 }
 #endif
