@@ -729,7 +729,9 @@ class Utilities: NSObject, ObservableObject {
 
     @Published var batteryPercentage: Int = 0
     @Published var batteryCycles: Int = 0
-    @Published var batteryStatus: String = "Unknown"
+    /// Health condition word ("Normal", "Service Recommended"). A dash
+    /// until a real reading lands, never a guessed word.
+    @Published var batteryStatus: String = "—"
     /// True when the power source is charging (parsed from system_profiler/pmset,
     /// not inferred from Condition which is health like "Normal"/"Service").
     @Published var batteryIsCharging: Bool = false
@@ -747,6 +749,14 @@ class Utilities: NSObject, ObservableObject {
     @Published var batteryIsOnAC: Bool = false
     /// Minutes to empty (or to full while charging) when the OS reports it.
     @Published var batteryTimeRemaining: Int = 0
+    /// Battery temperature in Celsius when the registry reports it.
+    @Published var batteryTemperature: Double? = nil
+    /// Plain charge state from the live power source, for display.
+    var batteryChargeState: String {
+        BatteryReader.chargeState(percentage: batteryPercentage,
+                                  isCharging: batteryIsCharging,
+                                  isOnAC: batteryIsOnAC)
+    }
     /// 15-min-decimated samples feeding BatteryTrend (C6): appended on the
     /// main hop only when the percent/charge state actually changed, so the
     /// 30s poll doesn't spam the ring. Session-only (rebuilt per launch).
@@ -5983,10 +5993,26 @@ class Utilities: NSObject, ObservableObject {
     private static let batteryHealthInterval: TimeInterval = 600
     private var lastBatteryHealthRead = Date.distantPast
 
+    private var lastBatteryProfilerRead = Date.distantPast
+
     func updateBatteryInfo() {
         let includeHealth = Date().timeIntervalSince(lastBatteryHealthRead) > Self.batteryHealthInterval
         if let snapshot = BatteryReader.snapshot(includeHealth: includeHealth) {
-            if includeHealth { lastBatteryHealthRead = Date() }
+            if includeHealth {
+                lastBatteryHealthRead = Date()
+                // The registry does not expose the condition word (and on
+                // some macOS versions not the capacity figures either).
+                // Apple's own profiler figures fill the gap, read at most
+                // once a minute and only while a field is missing, so the
+                // pane never sits on a fabricated 0% or a guessed health.
+                let incomplete = snapshot.maximumCapacityPercent == nil
+                    || snapshot.condition == nil
+                if incomplete,
+                   Date().timeIntervalSince(lastBatteryProfilerRead) > 60 {
+                    lastBatteryProfilerRead = Date()
+                    refreshBatteryHealthFromProfiler()
+                }
+            }
             applyBatterySnapshot(snapshot)
             return
         }
@@ -6025,44 +6051,31 @@ class Utilities: NSObject, ObservableObject {
         }
     }
     
+    /// One profiler read for the health fields only. Runs on the battery
+    /// monitor queue; parsing hops to main like the fallback path.
+    private func refreshBatteryHealthFromProfiler() {
+        let process = Process()
+        process.launchPath = "/usr/sbin/system_profiler"
+        process.arguments = ["SPPowerDataType"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        do {
+            let data = try runMonitorProcess(process)
+            parseBatteryInfoFromOutput(String(data: data, encoding: .utf8) ?? "")
+        } catch {
+            print("Failed to get battery health from profiler: \(error)")
+        }
+    }
+
     private func parseBatteryInfoFromOutput(_ output: String) {
         // Parse off-main; hop once and assign only changed values so the
         // 30s poll doesn't invalidate every observer when nothing moved.
-        var percentage: Int?
-        var cycles: Int?
-        var capacity: Int?
-        var condition: String?
-        var charging: Bool?
-        for line in output.components(separatedBy: .newlines) {
-            let trimmedLine = line.trimmingCharacters(in: .whitespaces)
-            if trimmedLine.contains("State of Charge (%)") {
-                let components = trimmedLine.components(separatedBy: ":")
-                if components.count > 1 {
-                    percentage = Int(components[1].trimmingCharacters(in: .whitespaces))
-                }
-            } else if trimmedLine.contains("Cycle Count:") {
-                let components = trimmedLine.components(separatedBy: ":")
-                if components.count > 1 {
-                    cycles = Int(components[1].trimmingCharacters(in: .whitespaces))
-                }
-            } else if trimmedLine.contains("Maximum Capacity:") {
-                let components = trimmedLine.components(separatedBy: ":")
-                if components.count > 1 {
-                    capacity = Int(components[1].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: ""))
-                }
-            } else if trimmedLine.contains("Condition:") {
-                let components = trimmedLine.components(separatedBy: ":")
-                if components.count > 1 {
-                    condition = components[1].trimmingCharacters(in: .whitespaces)
-                }
-            } else if trimmedLine.lowercased().hasPrefix("charging:") {
-                // system_profiler SPPowerDataType emits "Charging: Yes/No" ,
-                // the only reliable charging signal here (Condition is health:
-                // "Normal"/"Service Required", never charge state).
-                let value = trimmedLine.components(separatedBy: ":").dropFirst().joined(separator: ":").trimmingCharacters(in: .whitespaces).lowercased()
-                charging = (value == "yes" || value == "true")
-            }
-        }
+        let parsed = BatteryReader.parseProfiler(output)
+        let percentage = parsed.percentage
+        let cycles = parsed.cycles
+        let capacity = parsed.capacity
+        let condition = parsed.condition
+        let charging = parsed.charging
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -6112,6 +6125,10 @@ class Utilities: NSObject, ObservableObject {
             if let condition = snapshot.condition, condition != self.batteryStatus {
                 self.batteryStatus = condition
             }
+            if let temperature = snapshot.temperatureCelsius,
+               temperature != self.batteryTemperature {
+                self.batteryTemperature = temperature
+            }
             if !self.batteryIsPresent { self.batteryIsPresent = true }
             if !self.batteryHasPolled { self.batteryHasPolled = true }
             self.batteryError = nil
@@ -6148,7 +6165,6 @@ class Utilities: NSObject, ObservableObject {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     if percentage != self.batteryPercentage { self.batteryPercentage = percentage }
-                    if self.batteryStatus != "Good" { self.batteryStatus = "Good" }
                     if charging != self.batteryIsCharging { self.batteryIsCharging = charging }
                     if !self.batteryIsPresent { self.batteryIsPresent = true }
                     if !self.batteryHasPolled { self.batteryHasPolled = true }

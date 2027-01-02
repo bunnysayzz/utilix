@@ -2185,11 +2185,11 @@ struct CommandPaletteView: View {
                             .foregroundColor(UXColors.textTertiary)
                     }
                     
-                    Text(isCharging ? "Power Source: Power Adapter" : "Power Source: Battery")
+                    Text(utilities.batteryIsOnAC ? "Power Source: Power Adapter" : "Power Source: Battery")
                         .font(UXFont.paneEmphasis())
                         .foregroundColor(UXColors.textSecondary)
                     
-                    Text("State: \(utilities.batteryStatus)")
+                    Text("State: \(utilities.batteryChargeState)")
                         .font(UXFont.caption())
                         .foregroundColor(UXColors.textTertiary)
                 }
@@ -2197,10 +2197,15 @@ struct CommandPaletteView: View {
             .padding(.horizontal, 20)
             
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                paneStatBox(title: "Cycle Count", value: "\(utilities.batteryCycles)")
-                paneStatBox(title: "Max Capacity", value: "\(utilities.batteryMaximumCapacity)%")
-                paneStatBox(title: "Battery Health", value: utilities.batteryMaximumCapacity > 80 ? "Normal" : "Service")
-                paneStatBox(title: "Status", value: isCharging ? "Charging" : "Discharging")
+                paneStatBox(title: "Cycle Count", value: utilities.batteryHasPolled ? "\(utilities.batteryCycles)" : "—")
+                paneStatBox(title: "Max Capacity", value: utilities.batteryMaximumCapacity > 0 ? "\(utilities.batteryMaximumCapacity)%" : "—")
+                paneStatBox(title: "Battery Health", value: utilities.batteryStatus)
+                paneStatBox(title: "Status", value: utilities.batteryChargeState)
+                paneStatBox(title: "Temperature", value: utilities.batteryTemperature.map { String(format: "%.1f°C", $0) } ?? "—")
+                paneStatBox(title: isCharging ? "Time to Full" : "Time Remaining",
+                            value: utilities.batteryTimeRemaining > 0
+                                ? "\(utilities.batteryTimeRemaining / 60)h \(utilities.batteryTimeRemaining % 60)m"
+                                : "—")
             }
             .padding(.horizontal, 40)
             

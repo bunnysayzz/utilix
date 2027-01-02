@@ -1074,8 +1074,8 @@ struct UtilityRowView: View {
                         }
                         .frame(height: 6)
 
-                        // Status text
-                        Text(utilities.batteryStatus)
+                        // Status text: live charge state, not the health word.
+                        Text(utilities.batteryChargeState)
                             .font(UXType.label(utilities.textScaleFactor))
                             .foregroundColor(batteryColorForPercentage(utilities.batteryPercentage))
                     }
@@ -1100,9 +1100,9 @@ struct UtilityRowView: View {
                                 .font(UXType.label(utilities.textScaleFactor))
                                 .foregroundColor(.primary)
                         }
-                        Text("\(utilities.batteryMaximumCapacity)%")
+                        Text(utilities.batteryMaximumCapacity > 0 ? "\(utilities.batteryMaximumCapacity)%" : "—")
                             .font(UXType.stat(utilities.textScaleFactor))
-                            .foregroundColor(utilities.batteryMaximumCapacity >= 80 ? UXStatus.active : utilities.batteryMaximumCapacity >= 60 ? UXStatus.warning : UXStatus.danger)
+                            .foregroundColor(utilities.batteryMaximumCapacity >= 80 ? UXStatus.active : utilities.batteryMaximumCapacity >= 60 ? UXStatus.warning : utilities.batteryMaximumCapacity > 0 ? UXStatus.danger : Color.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, UXSpacing.sm)

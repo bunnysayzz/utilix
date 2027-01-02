@@ -225,7 +225,9 @@ class ToolRegistry {
                     let percentage = utils.batteryPercentage
                     let isCharging = utils.batteryIsCharging
                     let cycleCount = utils.batteryCycles
-                    let health = "\(utils.batteryMaximumCapacity)% maximum capacity"
+                    let health = utils.batteryMaximumCapacity > 0
+                        ? "\(utils.batteryMaximumCapacity)% maximum capacity, \(utils.batteryStatus)"
+                        : "maximum capacity unavailable"
                     return """
                     Battery: \(percentage)%
                     Charging: \(isCharging ? "Yes" : "No")

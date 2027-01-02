@@ -17,6 +17,23 @@ import IOKit.ps
 //    move (cycle count, maximum capacity, design capacity, health word). Read
 //    only when the caller asks, so the hot tick does no registry walk.
 //
+// Registry layout is not stable across macOS versions. Older systems put
+// DesignCapacity / NominalChargeCapacity / AppleRawMaxCapacity / Temperature
+// at the top level of AppleSmartBattery. Newer Apple Silicon systems moved
+// the capacity figures into a nested `BatteryData` dictionary, and
+// Temperature / AppleRawMaxCapacity into the `BatteryData` of the child
+// `AppleSmartBatteryPack` entry, leaving only CycleCount and the percentage
+// pair (CurrentCapacity / MaxCapacity = 100) at the top level. Reading only
+// the top level is exactly how the pane showed Cycle Count 532 next to
+// Max Capacity 0% and State Unknown. Health parsing therefore merges the
+// top level, its BatteryData, the pack entry and the pack's BatteryData.
+//
+// Maximum capacity percent is NominalChargeCapacity / DesignCapacity (the
+// smoothed figure, closest to the number macOS itself shows), falling back
+// to AppleRawMaxCapacity, then FullChargeCapacity. Top-level MaxCapacity is
+// never used for health: on Apple Silicon it is the top of the percentage
+// scale (100), not milliamp-hours.
+//
 // Anything unreadable comes back nil rather than zero: a fabricated 0% is the
 // bug the old pane had on desktops and VMs, and `snapshot` returning nil is the
 // caller's signal to fall back to the subprocess path.
@@ -34,6 +51,14 @@ enum BatteryReader {
         var cycleCount: Int?
         var maximumCapacityPercent: Int?
         var condition: String?
+        var temperatureCelsius: Double?
+    }
+
+    struct Health: Equatable {
+        var cycleCount: Int?
+        var maximumCapacityPercent: Int?
+        var condition: String?
+        var temperatureCelsius: Double?
     }
 
     /// Percentage, charge state, AC state and time left. Nil when no battery
@@ -79,34 +104,132 @@ enum BatteryReader {
                             minutesRemaining: minutes,
                             cycleCount: nil,
                             maximumCapacityPercent: nil,
-                            condition: nil)
+                            condition: nil,
+                            temperatureCelsius: nil)
         }
         return nil
     }
 
-    /// Health fields from the `AppleSmartBattery` registry node. Merged into a
-    /// snapshot; nil values stay nil so a missing key never becomes a zero.
-    static func health() -> (cycleCount: Int?, maximumCapacityPercent: Int?, condition: String?) {
-        guard let service = matchingSmartBattery() else { return (nil, nil, nil) }
-        defer { IOObjectRelease(service) }
-        var properties: Unmanaged<CFMutableDictionary>?
-        guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
-              let dictionary = properties?.takeRetainedValue() as? [String: Any] else {
-            return (nil, nil, nil)
+    /// Health fields from the smart-battery registry entries. Nil values stay
+    /// nil so a missing key never becomes a zero.
+    static func health() -> Health {
+        var dictionaries: [[String: Any]] = []
+        for className in ["AppleSmartBattery", "AppleSmartBatteryPack"] {
+            guard let service = matchingService(className) else { continue }
+            defer { IOObjectRelease(service) }
+            var properties: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let dictionary = properties?.takeRetainedValue() as? [String: Any] else {
+                continue
+            }
+            dictionaries.append(dictionary)
+            if let batteryData = dictionary["BatteryData"] as? [String: Any] {
+                dictionaries.append(batteryData)
+            }
         }
-        let cycles = (dictionary["CycleCount"] as? NSNumber)?.intValue
-        let design = (dictionary["DesignCapacity"] as? NSNumber)?.doubleValue ?? 0
-        let maxCapacity = (dictionary["MaxCapacity"] as? NSNumber)?.doubleValue ?? 0
+        return parseHealth(dictionaries: dictionaries)
+    }
+
+    /// Pure health parsing (unit-tested with registry fixtures). Dictionaries
+    /// are searched in order; the first readable value for each key wins, so
+    /// callers pass top level first, then BatteryData, then the pack entry.
+    static func parseHealth(dictionaries: [[String: Any]]) -> Health {
+        func number(_ key: String) -> Double? {
+            for dictionary in dictionaries {
+                if let value = (dictionary[key] as? NSNumber)?.doubleValue {
+                    return value
+                }
+            }
+            return nil
+        }
+        func word(_ key: String) -> String? {
+            for dictionary in dictionaries {
+                if let value = dictionary[key] as? String, !value.isEmpty {
+                    return value
+                }
+            }
+            return nil
+        }
+
+        let cycles = number("CycleCount").map { Int($0) }
+
         var percent: Int?
-        let reportedCapacity = (dictionary["AppleRawMaxCapacity"] as? NSNumber)?.doubleValue
-            ?? (dictionary["NominalChargeCapacity"] as? NSNumber)?.doubleValue
-        if design > 0, let raw = reportedCapacity {
-            percent = Int((raw / design * 100).rounded())
-        } else if let health = (dictionary["BatteryHealth"] as? NSNumber)?.intValue, health > 0 {
+        let design = number("DesignCapacity") ?? 0
+        let reported = number("NominalChargeCapacity")
+            ?? number("AppleRawMaxCapacity")
+            ?? number("FullChargeCapacity")
+        if design > 0, let reported, reported > 0 {
+            let ratio = Int((reported / design * 100).rounded())
+            if ratio > 0 { percent = min(ratio, 100) }
+        } else if let health = number("BatteryHealth"), health > 0, health <= 100 {
             // Some firmware reports the health as a percentage directly.
-            percent = health
+            percent = Int(health.rounded())
         }
-        return (cycles, percent, condition(fromRegistryHealth: healthWord(dictionary)))
+
+        var condition = condition(fromRegistryHealth: word("BatteryHealth"))
+            ?? condition(fromRegistryHealth: word("BatteryHealthCondition"))
+        if condition == nil, let failure = number("PermanentFailureStatus"), failure != 0 {
+            condition = "Service Recommended"
+        }
+
+        var temperature: Double?
+        if let raw = number("Temperature") ?? number("VirtualTemperature") {
+            // Registry temperature is hundredths of a degree Celsius
+            // (3053 = 30.5 C). A small value is already in degrees.
+            let celsius = raw > 100 ? raw / 100 : raw
+            if celsius > 0, celsius < 80 { temperature = celsius }
+        }
+
+        return Health(cycleCount: cycles,
+                      maximumCapacityPercent: percent,
+                      condition: condition,
+                      temperatureCelsius: temperature)
+    }
+
+    /// Pure parse of `system_profiler SPPowerDataType` output (unit-tested).
+    /// This is the fallback for the condition word and maximum capacity when
+    /// the registry does not expose them: Apple's own figures, read rarely.
+    static func parseProfiler(_ output: String)
+        -> (percentage: Int?, cycles: Int?, capacity: Int?, condition: String?, charging: Bool?) {
+        var percentage: Int?
+        var cycles: Int?
+        var capacity: Int?
+        var condition: String?
+        var charging: Bool?
+        for line in output.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            func value() -> String? {
+                let parts = trimmed.components(separatedBy: ":")
+                guard parts.count > 1 else { return nil }
+                return parts.dropFirst().joined(separator: ":")
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            if trimmed.contains("State of Charge (%)") {
+                percentage = value().flatMap { Int($0) }
+            } else if trimmed.contains("Cycle Count:") {
+                cycles = value().flatMap { Int($0) }
+            } else if trimmed.contains("Maximum Capacity:") {
+                capacity = value().flatMap { Int($0.replacingOccurrences(of: "%", with: "")) }
+            } else if trimmed.contains("Condition:") {
+                condition = value()
+            } else if trimmed.lowercased().hasPrefix("charging:") {
+                // "Charging: Yes/No" is the only reliable charging signal
+                // here (Condition is health, never charge state).
+                let text = value()?.lowercased()
+                charging = (text == "yes" || text == "true")
+            }
+        }
+        return (percentage, cycles, capacity, condition, charging)
+    }
+
+    /// Plain charge state for display (unit-tested). Derived from the live
+    /// power source, never from the health condition word, so the pane can
+    /// no longer read "State: Unknown" next to "Status: Charging".
+    static func chargeState(percentage: Int, isCharging: Bool, isOnAC: Bool) -> String {
+        if isCharging { return "Charging" }
+        if percentage >= 100 { return "Full" }
+        if isOnAC { return "On Power Adapter" }
+        return "Discharging"
     }
 
     /// Full snapshot: power sources always, health only when asked.
@@ -117,6 +240,7 @@ enum BatteryReader {
             power.cycleCount = health.cycleCount
             power.maximumCapacityPercent = health.maximumCapacityPercent
             power.condition = health.condition
+            power.temperatureCelsius = health.temperatureCelsius
         }
         return power
     }
@@ -125,26 +249,18 @@ enum BatteryReader {
     /// pane already shows, so the vocabulary does not change under the user.
     static func condition(fromRegistryHealth health: String?) -> String? {
         switch health?.lowercased() {
-        case "good": return "Normal"
+        case "good", "normal": return "Normal"
         case "fair": return "Check Battery"
         case "poor": return "Service Battery"
+        case "service recommended", "service required": return "Service Recommended"
         default: return health
         }
     }
 
-    private static func matchingSmartBattery() -> io_service_t? {
+    private static func matchingService(_ className: String) -> io_service_t? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault,
-                                                 IOServiceMatching("AppleSmartBattery"))
+                                                  IOServiceMatching(className))
         guard service != 0 else { return nil }
         return service
-    }
-
-    private static func healthWord(_ dictionary: [String: Any]) -> String? {
-        if let word = dictionary["BatteryHealth"] as? String { return word }
-        // Permanent failure / service flags are separate keys on some models.
-        if let failure = (dictionary["PermanentFailureStatus"] as? NSNumber)?.intValue, failure == 1 {
-            return "Service Battery"
-        }
-        return nil
     }
 }

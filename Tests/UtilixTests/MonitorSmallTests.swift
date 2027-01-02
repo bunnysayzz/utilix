@@ -120,6 +120,77 @@ func runBatteryTrendTests() {
         T.expectEqual(BatteryReader.condition(fromRegistryHealth: "Unusual"), "Unusual")
     }
 
+    T.run("nested BatteryData health parses on Apple Silicon") {
+        // Newer macOS: top level keeps CycleCount and the percentage pair,
+        // capacity figures live in BatteryData, temperature and raw capacity
+        // in the AppleSmartBatteryPack child's BatteryData. Reading only the
+        // top level produced Max Capacity 0%, State Unknown, Health Service
+        // next to a real cycle count.
+        let health = BatteryReader.parseHealth(dictionaries: [
+            ["CycleCount": 532, "CurrentCapacity": 11, "MaxCapacity": 100,
+             "IsCharging": true, "ExternalConnected": true],
+            ["DesignCapacity": 6249, "NominalChargeCapacity": 5318,
+             "FullChargeCapacity": 5166],
+            ["CycleCount": 532],
+            ["AppleRawMaxCapacity": 5166, "Temperature": 3079,
+             "PermanentFailureStatus": 0],
+        ])
+        T.expectEqual(health.cycleCount, Optional(532))
+        T.expectEqual(health.maximumCapacityPercent, Optional(85))
+        T.expectNil(health.condition)
+        T.expectClose(health.temperatureCelsius ?? 0, 30.79, accuracy: 0.001)
+    }
+
+    T.run("top level health parses on Intel") {
+        let health = BatteryReader.parseHealth(dictionaries: [
+            ["CycleCount": 824, "DesignCapacity": 4382,
+             "AppleRawMaxCapacity": 3038, "Temperature": 3125,
+             "BatteryHealth": "Poor"],
+        ])
+        T.expectEqual(health.cycleCount, Optional(824))
+        T.expectEqual(health.maximumCapacityPercent, Optional(69))
+        T.expectEqual(health.condition, Optional("Service Battery"))
+        T.expectClose(health.temperatureCelsius ?? 0, 31.25, accuracy: 0.001)
+    }
+
+    T.run("missing health fields stay nil, never zero") {
+        let health = BatteryReader.parseHealth(dictionaries: [
+            ["CycleCount": 532, "CurrentCapacity": 11, "MaxCapacity": 100],
+        ])
+        T.expectEqual(health.cycleCount, Optional(532))
+        T.expectNil(health.maximumCapacityPercent)
+        T.expectNil(health.condition)
+        T.expectNil(health.temperatureCelsius)
+        let failed = BatteryReader.parseHealth(dictionaries: [
+            ["PermanentFailureStatus": 1],
+        ])
+        T.expectEqual(failed.condition, Optional("Service Recommended"))
+    }
+
+    T.run("profiler health parse") {
+        let parsed = BatteryReader.parseProfiler("""
+            Charge Information:
+              State of Charge (%): 11
+              Charging: Yes
+            Health Information:
+              Cycle Count: 532
+              Condition: Normal
+              Maximum Capacity: 85%
+            """)
+        T.expectEqual(parsed.percentage, Optional(11))
+        T.expectEqual(parsed.cycles, Optional(532))
+        T.expectEqual(parsed.capacity, Optional(85))
+        T.expectEqual(parsed.condition, Optional("Normal"))
+        T.expectEqual(parsed.charging, Optional(true))
+    }
+
+    T.run("charge state never reads Unknown while charging") {
+        T.expectEqual(BatteryReader.chargeState(percentage: 11, isCharging: true, isOnAC: true), "Charging")
+        T.expectEqual(BatteryReader.chargeState(percentage: 100, isCharging: false, isOnAC: true), "Full")
+        T.expectEqual(BatteryReader.chargeState(percentage: 80, isCharging: false, isOnAC: true), "On Power Adapter")
+        T.expectEqual(BatteryReader.chargeState(percentage: 80, isCharging: false, isOnAC: false), "Discharging")
+    }
+
     T.run("a snapshot never invents a percentage") {
         // The IOKit read is what the 30 s tick uses on real hardware; on a
         // desktop/VM it returns nil, which is the caller's cue to fall back.
