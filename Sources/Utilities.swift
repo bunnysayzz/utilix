@@ -308,22 +308,31 @@ class Utilities: NSObject, ObservableObject {
 
     /// Relaunch in place: macOS freezes the PostEvent verdict per
     /// process, so a fresh process is what makes a granted toggle work.
+    /// Detached helper waits for this PID to exit, then opens the same
+    /// bundle fresh (see RelaunchCommand). Opening a second instance
+    /// while we still run, then terminating, just quit the app: the
+    /// new instance handed off to the dying one and died with it.
     func restartUtilix() {
         guard !isRestartingForPermission else { return }
         isRestartingForPermission = true
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(
-            at: Bundle.main.bundleURL, configuration: config
-        ) { [weak self] _, error in
-            DispatchQueue.main.async {
-                if error == nil {
-                    NSApp.terminate(nil)
-                } else {
-                    self?.isRestartingForPermission = false
-                }
-            }
+        let command = RelaunchCommand.make(
+            pid: ProcessInfo.processInfo.processIdentifier,
+            bundlePath: Bundle.main.bundlePath)
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: command.executable)
+        task.arguments = command.arguments
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+        } catch {
+            isRestartingForPermission = false
+            return
         }
+        // Helper is detached and waiting on our PID; now quit so it
+        // can open the fresh instance with the permission live.
+        NSApp.terminate(nil)
     }
 
     /// Test copy escape: open the installed app, then quit this copy so

@@ -303,6 +303,7 @@ struct CommandPaletteView: View {
     @State private var pageDragTranslation: CGFloat = 0
     // Row currently showing the green “Copied” state before the palette closes.
     @State private var copiedClipboardItem: String? = nil
+    @State private var copiedSnippetItem: UUID? = nil
     // ⌘K action menu selection (index into the open menu's items).
     @State private var actionMenuTarget: ActionMenuTarget? = nil
     @State private var selectedActionIndex: Int = 0
@@ -629,6 +630,7 @@ struct CommandPaletteView: View {
                 }
             }
             copiedClipboardItem = nil
+            copiedSnippetItem = nil
             flashedConverterQuery = nil
             actionMenuTarget = nil
             selectedActionIndex = 0
@@ -1973,12 +1975,19 @@ struct CommandPaletteView: View {
     private func pasteSnippetAndDismiss(_ snip: Snippet) {
         let result = utilities.pasteSnippetPick(
             snip, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        // Same simple Copied flash as a clipboard pick.
+        withAnimation(UXAnimation.snappy) {
+            copiedSnippetItem = snip.id
+        }
         dismissAfterPick(result)
     }
 
     private func pastePlainAndDismiss(_ item: ClipboardItem) {
         let result = utilities.pasteClipboardItemAsPlain(
             item, copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        withAnimation(UXAnimation.snappy) {
+            copiedClipboardItem = item.id.uuidString
+        }
         dismissAfterPick(result)
     }
 
@@ -1987,7 +1996,11 @@ struct CommandPaletteView: View {
         let result = utilities.pasteClipboardItemTransformed(
             item, transform: transform,
             copyOnly: PasteBack.isCopyOnly(modifiers: NSEvent.modifierFlags))
+        withAnimation(UXAnimation.snappy) {
+            copiedClipboardItem = item.id.uuidString
+        }
         dismissAfterPick(result)
+    }
     }
 
     // MARK: - Clipboard Pick
@@ -2957,6 +2970,7 @@ struct CommandPaletteView: View {
                                         .padding(.horizontal, 10)
                                         .frame(height: 44)
                                         .background(RoundedRectangle(cornerRadius: UXRadius.sm).fill(isSelected ? UXColors.surfaceSelected : (idx == hoveredSnippetIdx ? UXColors.surfaceHover : Color.clear)))
+                                        .copiedOverlay(isShowing: copiedSnippetItem == snip.id)
                                         .contentShape(Rectangle())
                                         .onTapGesture {
                                             pasteSnippetAndDismiss(snip)
@@ -6372,6 +6386,16 @@ struct CommandPaletteView: View {
         /// Palette Enter-key trigger (mirrors the Translate/Stop button).
         /// Nil when embedded without keyboard activation (popover).
         var primaryActionToken: Binding<Int>? = nil
+        /// Same simple Copied flash as a clipboard pick.
+        @State private var translateCopiedFlash = false
+        @State private var copiedHistoryDate: Date? = nil
+
+        private func flashTranslateCopied() {
+            withAnimation(UXAnimation.snappy) { translateCopiedFlash = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                translateCopiedFlash = false
+            }
+        }
 
         var body: some View {
             VStack(spacing: 0) {
@@ -6494,10 +6518,14 @@ struct CommandPaletteView: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(10)
                                 .background(RoundedRectangle(cornerRadius: UXRadius.md).fill(UXColors.surfaceElevated.opacity(0.5)))
+                                .copiedOverlay(isShowing: translateCopiedFlash)
                             HStack(spacing: 12) {
                                 Button("Copy") {
                                     utilities.copyToClipboard(session.resultText)
-                                    controllerHide()
+                                    flashTranslateCopied()
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                        controllerHide()
+                                    }
                                 }
                                 .font(UXFont.captionEmphasis())
                                 .foregroundColor(UXColors.ember)
@@ -6505,6 +6533,7 @@ struct CommandPaletteView: View {
                                 .disabled(session.resultText.isEmpty)
                                 Button("Paste Back") {
                                     let result = utilities.pastePlainTextPick(session.resultText)
+                                    flashTranslateCopied()
                                     if result == .pasting {
                                         CommandPaletteController.shared?.hidePalette(immediately: true)
                                     } else if result == .copiedOnly {
@@ -6558,8 +6587,16 @@ struct CommandPaletteView: View {
                                     .accessibilityLabel("Reuse \(record.target) \(record.mode): \(String(record.source.prefix(40)))")
                                     .accessibilityHint("Loads source and result back into the composer")
                                     Spacer()
-                                    Button("Copy") {
+                                    Button(copiedHistoryDate == record.date ? "Copied" : "Copy") {
                                         utilities.copyToClipboard(record.result)
+                                        withAnimation(UXAnimation.snappy) {
+                                            copiedHistoryDate = record.date
+                                        }
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                                            if copiedHistoryDate == record.date {
+                                                copiedHistoryDate = nil
+                                            }
+                                        }
                                     }
                                     .font(UXFont.microLabel())
                                     .foregroundColor(UXColors.ember)

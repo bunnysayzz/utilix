@@ -716,12 +716,19 @@ struct EmojiPickerPane: View {
         let isFavorite = store.favorites.contains(char)
         return Button(action: {
             recordPick(char)
+            flashCopiedChar(char)
             onPick(char)
         }) {
             ZStack(alignment: .topTrailing) {
                 Text(char)
                     .font(.system(size: compact ? 17 : 20))
                     .frame(width: size, height: size)
+                if copiedChar == char {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(UXFont.paneBody())
+                        .foregroundColor(UXColors.accentSuccess)
+                        .transition(.scale.combined(with: .opacity))
+                }
                 if isFavorite {
                     Image(systemName: "star.fill")
                         .font(UXFont.microLabel())
@@ -731,11 +738,12 @@ struct EmojiPickerPane: View {
             }
             .background(
                 RoundedRectangle(cornerRadius: UXRadius.sm)
-                    .fill(Color.clear)
+                    .fill(copiedChar == char ? UXColors.accentSuccess.opacity(0.15) : Color.clear)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(UXPressEffect())
+        .animation(UXAnimation.snappy, value: copiedChar == char)
         .help(isFavorite ? "Favorite, activate context menu to unpin" : "Pick, activate context menu to favorite")
         .accessibilityLabel("\(char)\(isFavorite ? ", favorite" : "")")
         .contextMenu {
@@ -786,16 +794,8 @@ struct EmojiPickerPane: View {
         let isFavorite = store.favorites.contains(item.char)
         return Button(action: {
             recordPick(item.char)
+            flashCopiedChar(item.char)
             onPick(item.char)
-            copiedChar = item.char
-            clearTask?.cancel()
-            let task = DispatchWorkItem {
-                if copiedChar == item.char {
-                    copiedChar = nil
-                }
-            }
-            clearTask = task
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: task)
         }) {
             ZStack {
                 Text(item.char)
@@ -850,16 +850,22 @@ struct EmojiPickerPane: View {
     /// own action is what advances the flow). The acknowledgement reuses the
     /// cell checkmark, keyed on the emoji, so it reads the same whichever form
     /// was copied.
-    private func copyFromCell(_ text: String, acknowledging emoji: String) {
-        guard !text.isEmpty else { return }
-        utilities.copyToClipboard(text, addToHistory: false)
-        copiedChar = emoji
+    /// Same simple copied flash as a clipboard pick, set before the
+    /// pick dismisses so copy-only and blocked picks actually show it.
+    private func flashCopiedChar(_ char: String) {
+        withAnimation(UXAnimation.snappy) { copiedChar = char }
         clearTask?.cancel()
         let task = DispatchWorkItem {
-            if copiedChar == emoji { copiedChar = nil }
+            if copiedChar == char { copiedChar = nil }
         }
         clearTask = task
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: task)
+    }
+
+    private func copyFromCell(_ text: String, acknowledging emoji: String) {
+        guard !text.isEmpty else { return }
+        utilities.copyToClipboard(text, addToHistory: false)
+        flashCopiedChar(emoji)
     }
 }
 

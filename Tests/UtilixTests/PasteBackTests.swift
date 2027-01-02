@@ -205,5 +205,26 @@ func runPasteBackTests() {
                                        dismissed: [.permission]),
             "other kinds still show")
     }
+
+    T.run("relaunch waits for this pid, then opens same bundle fresh") {
+        let cmd = RelaunchCommand.make(
+            pid: 4242, bundlePath: "/Applications/Utilix.app")
+        T.expectEqual(cmd.executable, "/bin/sh")
+        T.expectEqual(cmd.arguments.count, 5)
+        T.expect(cmd.arguments[1].contains("kill -0"),
+                 "helper waits for the old process to exit")
+        T.expect(cmd.arguments[1].contains("open -n"),
+                 "helper opens a fresh instance after exit")
+        T.expectEqual(cmd.arguments[3], "4242")
+        T.expectEqual(cmd.arguments[4], "/Applications/Utilix.app")
+    }
+
+    T.run("relaunch keeps odd bundle paths as argv, never in script") {
+        let path = "/Users/a b/Utilix 'test'.app"
+        let cmd = RelaunchCommand.make(pid: 7, bundlePath: path)
+        T.expectEqual(cmd.arguments.last, path)
+        T.expectFalse(cmd.arguments[1].contains(path),
+                      "path must not be interpolated into the script")
+    }
 }
 #endif

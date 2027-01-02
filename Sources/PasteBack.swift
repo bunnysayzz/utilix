@@ -87,6 +87,34 @@ enum PastePickResult: Equatable {
     case blockedNotice
 }
 
+/// Detached relaunch helper command. Pure, unit-tested.
+///
+/// The 1.0.72 restart opened a second instance while this process was
+/// still alive, then terminated this one. The second instance died
+/// with it (single-instance handoff to the dying process), so Restart
+/// simply quit. The fix never overlaps instances: a detached shell
+/// waits for this PID to exit, then opens the same bundle fresh with
+/// `open -n`. The helper is reparented to launchd when we terminate,
+/// so it survives us. Bundle path and PID travel as argv, never
+/// interpolated into the script, so spaces/quotes in the path are safe.
+struct RelaunchCommand: Equatable {
+    let executable: String
+    let arguments: [String]
+
+    static func make(pid: Int32, bundlePath: String) -> RelaunchCommand {
+        RelaunchCommand(
+            executable: "/bin/sh",
+            arguments: [
+                "-c",
+                "while kill -0 \"$1\" 2>/dev/null; do sleep 0.1; done; "
+                    + "exec /usr/bin/open -n \"$2\"",
+                "utilix-relaunch",
+                String(pid),
+                bundlePath,
+            ])
+    }
+}
+
 enum PasteBack {
     /// Decision order matters for the message: a missing target is copy
     /// mode even without permission, and Secure Input is the more useful
