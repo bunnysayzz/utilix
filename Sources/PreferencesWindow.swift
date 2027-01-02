@@ -1040,12 +1040,14 @@ struct AboutTab: View {
                     rowAction(title: "Show",
                               icon: "play.circle",
                               help: "Show the welcome tour again") {
-                        WelcomeTourWindowController.shared.showAgain(
-                            utilities: utilities,
-                            openPalette: {
-                                CommandPaletteController.shared?
-                                    .showPaletteForUpdateShowcase()
-                            })
+                        MainActor.assumeIsolated {
+                            WelcomeTourWindowController.shared.showAgain(
+                                utilities: utilities,
+                                openPalette: {
+                                    CommandPaletteController.shared?
+                                        .showPaletteForUpdateShowcase()
+                                })
+                        }
                     }
                 }
 

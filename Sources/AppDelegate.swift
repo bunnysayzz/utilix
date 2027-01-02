@@ -679,12 +679,16 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NS
         // for this launch only. Skip or Finish sets its marker, so it
         // never auto-shows again. Later launches keep the behaviour
         // below untouched.
-        if WelcomeTourWindowController.shared.showIfFirstLaunch(
-            utilities: utilities,
-            isTestBuild: isTestBuild,
-            openPalette: { [weak self] in
-                self?.commandPaletteController?.showPaletteForUpdateShowcase()
-            }) {
+        let tourShown = MainActor.assumeIsolated {
+            WelcomeTourWindowController.shared.showIfFirstLaunch(
+                utilities: utilities,
+                isTestBuild: isTestBuild,
+                openPalette: { [weak self] in
+                    self?.commandPaletteController?
+                        .showPaletteForUpdateShowcase()
+                })
+        }
+        if tourShown {
             UtilixVersion.markSeenIfNew(isTestBuild: isTestBuild)
             return
         }
