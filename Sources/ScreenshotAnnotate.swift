@@ -48,7 +48,7 @@ struct ScreenshotPane: View {
     private var header: some View {
         HStack(spacing: UXSpacing.md) {
             Image(systemName: "camera.viewfinder")
-                .font(.system(size: 15, weight: .medium))
+                .font(UXFont.headerGlyph())
                 .foregroundColor(UXColors.ember)
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: UXRadius.md)
