@@ -330,6 +330,8 @@ struct ScreenshotPane: View {
         .frame(width: 124)
         .accessibilityLabel(accessibilityLabel)
     }
+}
+
 struct ScreenshotPopoverView: View {
     @ObservedObject var utilities: Utilities
     let popover: NSPopover
