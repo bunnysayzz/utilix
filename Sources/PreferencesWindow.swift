@@ -1033,6 +1033,22 @@ struct AboutTab: View {
                 subtitle: "Bugs file in-app and anonymously · ideas and source open on GitHub"
             )
             PrefCard {
+                PrefRow(icon: "sparkles",
+                        title: "Welcome Tour",
+                        subtitle: "Replay the first-run tour, shortcut and permissions included",
+                        showsDivider: true) {
+                    rowAction(title: "Show",
+                              icon: "play.circle",
+                              help: "Show the welcome tour again") {
+                        WelcomeTourWindowController.shared.showAgain(
+                            utilities: utilities,
+                            openPalette: {
+                                CommandPaletteController.shared?
+                                    .showPaletteForUpdateShowcase()
+                            })
+                    }
+                }
+
                 PrefRow(icon: FeedbackKind.bug.icon,
                         title: "Report a Bug",
                         subtitle: "Anonymous · no account · diagnostics attached",
