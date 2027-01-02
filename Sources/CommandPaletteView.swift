@@ -2001,7 +2001,6 @@ struct CommandPaletteView: View {
         }
         dismissAfterPick(result)
     }
-    }
 
     // MARK: - Clipboard Pick
     /// Rich pick: restores the item (text/RTF/image/files, rich payload
