@@ -146,11 +146,11 @@ struct WelcomeTourView: View {
                     .frame(width: 22, height: 22)
             }
             Text("Utilix")
-                .font(.system(size: 13, weight: .semibold))
+                .font(UXFont.heading())
             Spacer()
             Button("Skip") { onSkip() }
                 .buttonStyle(.plain)
-                .font(.system(size: 13, weight: .medium))
+                .font(UXFont.body())
                 .foregroundColor(.secondary)
                 .accessibilityLabel("Skip welcome tour")
         }
@@ -164,10 +164,10 @@ struct WelcomeTourView: View {
             visual
             VStack(spacing: 8) {
                 Text(page.title)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(UXFont.display())
                     .multilineTextAlignment(.center)
                 Text(page.body)
-                    .font(.system(size: 14))
+                    .font(UXFont.body())
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -190,7 +190,7 @@ struct WelcomeTourView: View {
                     .fill(UXColors.emberSoft)
                     .frame(width: 92, height: 92)
                 Image(systemName: page.icon)
-                    .font(.system(size: 40, weight: .medium))
+                    .font(UXFont.display())
                     .foregroundColor(UXColors.ember)
             }
         }
@@ -203,7 +203,7 @@ struct WelcomeTourView: View {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(.secondary)
                 Text("Search commands, apps, settings...")
-                    .font(.system(size: 13))
+                    .font(UXFont.body())
                     .foregroundColor(.secondary)
                 Spacer()
             }
@@ -217,10 +217,10 @@ struct WelcomeTourView: View {
                         .frame(width: 18)
                         .foregroundColor(name == "Clipboard"
                                          ? UXColors.ember : .secondary)
-                    Text(name).font(.system(size: 13))
+                    Text(name).font(UXFont.body())
                     Spacer()
                     Text("Ready")
-                        .font(.system(size: 11))
+                        .font(UXFont.caption())
                         .foregroundColor(.secondary)
                 }
                 .padding(.horizontal, 14)
@@ -253,7 +253,7 @@ struct WelcomeTourView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 10) {
                     Text("Open palette")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(UXFont.body())
                     HotkeyRecorder(
                         current: utilities.paletteHotkey,
                         onCommit: { combo in
@@ -267,11 +267,11 @@ struct WelcomeTourView: View {
                 }
                 if let hotkeyError {
                     Text(hotkeyError)
-                        .font(.system(size: 12))
+                        .font(UXFont.paneBody())
                         .foregroundColor(UXColors.ember)
                 } else {
                     Text("Click the keys to change your shortcut.")
-                        .font(.system(size: 12))
+                        .font(UXFont.paneBody())
                         .foregroundColor(.secondary)
                 }
             }
@@ -292,7 +292,7 @@ struct WelcomeTourView: View {
         case .done:
             Text("Source-available under PolyForm Noncommercial. "
                  + "Your API keys stay on this Mac.")
-                .font(.system(size: 12))
+                .font(UXFont.paneBody())
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
         default:
@@ -306,17 +306,17 @@ struct WelcomeTourView: View {
             Image(systemName: granted
                   ? "checkmark.circle.fill" : "circle")
                 .foregroundColor(granted ? .green : .secondary)
-                .font(.system(size: 18))
+                .font(UXFont.headerGlyph())
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(UXFont.heading())
                 Text(detail)
-                    .font(.system(size: 12))
+                    .font(UXFont.paneBody())
                     .foregroundColor(.secondary)
             }
             Spacer()
             if granted {
                 Text("On")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(UXFont.paneEmphasis())
                     .foregroundColor(.green)
             } else {
                 Button("Open Settings") {
