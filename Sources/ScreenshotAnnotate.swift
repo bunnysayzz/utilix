@@ -25,236 +25,311 @@ struct ScreenshotPane: View {
     @State private var canScrollPage = AccessibilityPermission.isEffectivelyTrusted()
 
     var body: some View {
-        VStack(spacing: UXSpacing.md) {
-            HStack(spacing: UXSpacing.sm) {
-                Image(systemName: "camera.viewfinder")
-                    .font(UXFont.headerGlyph())
-                    .foregroundColor(.secondary)
-                VStack(alignment: .leading, spacing: UXSpacing.xxs) {
-                    Text(utilities.screenshotStatus)
-                        .font(UXType.rowTitle(utilities.textScaleFactor))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    // The refusal used to be a sentence naming a System Settings
-                    // pane the user then had to find. When the status is a
-                    // permission message the sub-line becomes the fix, in
-                    // place.
-                    if let kind = PermissionCallout.kind(inStatus: utilities.screenshotStatus) {
-                        PermissionCalloutButton(kind: kind,
-                                               textScaleFactor: utilities.textScaleFactor)
-                    } else {
-                        Text("Take an area, then add more to the same image")
-                            .font(UXType.micro(utilities.textScaleFactor))
-                            .foregroundColor(.secondary)
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, UXSpacing.lg)
+        // Restructured Jan 2 (owner: "this ui not looks good"): the pane used
+        // to be one crowded button row (primary, segmented, two secondaries,
+        // four styles) over six loose rows with system-blue menu pills that
+        // belong to no other pane. Now it reads top to bottom the way
+        // CleanShot/Shottr group theirs: status, capture actions in one
+        // card with the Multi-Snap layout choice grouped under the button it
+        // belongs to, then defaults as one grouped card of equal rows,
+        // labels left, one control style right. Palette tokens throughout
+        // (fixed-dark chrome), so no adaptive blue chevrons.
+        VStack(alignment: .leading, spacing: UXSpacing.md) {
+            header
+            captureSection
+            defaultsSection
+        }
+        .padding(.horizontal, UXSpacing.lg)
+        .padding(.top, UXSpacing.md)
+        .padding(.bottom, UXSpacing.sm)
+        .onAppear { canScrollPage = AccessibilityPermission.isEffectivelyTrusted() }
+    }
 
-            // This pane leads with what macOS cannot do. Region / window / full
-            // screen, the capture timer and the save-folder options are all in
-            // ⌘⇧4, ⌘⇧5 and its Options sheet, so offering them again was a
-            // duplicate toolbar. What is NOT in macOS is composing several
-            // shots into one image and a long page that follows your drag, so
-            // those are the two primaries. The old plain modes stay registered
-            // as commands (hidden from the list) so a hotkey already bound to
-            // one keeps firing.
-            HStack(spacing: UXSpacing.sm) {
-                let captureRefusal = utilities.screenshotRefusal(for: .captureRegion)
-                Button(action: {
-                    controller.hidePalette(immediately: true)
-                    utilities.startScreenshot(mode: .region)
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "rectangle.stack.badge.plus")
-                        Text("Multi-Snap")
-                    }
-                    .font(UXFont.captionEmphasis())
+    private var header: some View {
+        HStack(spacing: UXSpacing.md) {
+            Image(systemName: "camera.viewfinder")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(UXColors.ember)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: UXRadius.md)
+                    .fill(UXColors.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: UXRadius.md)
+                    .strokeBorder(UXColors.border, lineWidth: 0.5))
+            VStack(alignment: .leading, spacing: UXSpacing.xxs) {
+                Text(utilities.screenshotStatus)
+                    .font(UXFont.heading())
+                    .foregroundColor(UXColors.textPrimary)
+                    .lineLimit(1)
+                // The refusal used to be a sentence naming a System Settings
+                // pane the user then had to find. When the status is a
+                // permission message the sub-line becomes the fix, in place.
+                if let kind = PermissionCallout.kind(inStatus: utilities.screenshotStatus) {
+                    PermissionCalloutButton(kind: kind,
+                                           textScaleFactor: utilities.textScaleFactor)
+                } else {
+                    Text("Take an area, then add more to the same image")
+                        .font(UXFont.caption())
+                        .foregroundColor(UXColors.textSecondary)
+                        .lineLimit(1)
                 }
-                .buttonStyle(UXPrimaryButtonStyle())
-                .disabled(captureRefusal != nil)
-                .accessibilityLabel("Multi-Snap: capture an area and combine several shots into one image")
-                .accessibilityHint(captureRefusal ?? "Select areas one after another; they combine into one image. Enter or a click finishes.")
-                Picker("", selection: Binding(
-                    get: { addAxis },
-                    set: {
-                        addAxis = $0
-                        AnnotateEditorView.setMultiSnapAxis($0)
+            }
+            Spacer()
+        }
+    }
+
+    // This pane leads with what macOS cannot do. Region / window / full
+    // screen, the capture timer and the save-folder options are all in
+    // ⌘⇧4, ⌘⇧5 and its Options sheet, so offering them again was a
+    // duplicate toolbar. What is NOT in macOS is composing several shots
+    // into one image and a long page that follows your drag, so those are
+    // the primaries. The old plain modes stay registered as commands
+    // (hidden from the list) so a hotkey already bound to one keeps firing.
+    private var captureSection: some View {
+        VStack(alignment: .leading, spacing: UXSpacing.sm) {
+            PaneSectionLabel("Capture")
+            VStack(spacing: 0) {
+                HStack(spacing: UXSpacing.sm) {
+                    let captureRefusal = utilities.screenshotRefusal(for: .captureRegion)
+                    Button(action: {
+                        controller.hidePalette(immediately: true)
+                        utilities.startScreenshot(mode: .region)
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "rectangle.stack.badge.plus")
+                            Text("Multi-Snap")
+                        }
+                        .font(UXFont.captionEmphasis())
+                        .frame(maxWidth: .infinity)
                     }
-                )) {
-                    ForEach(MultiSnapPlacement.Axis.allCases, id: \.self) { axis in
-                        Text(axis.label).tag(axis)
+                    .buttonStyle(UXPrimaryButtonStyle())
+                    .disabled(captureRefusal != nil)
+                    .accessibilityLabel("Multi-Snap: capture an area and combine several shots into one image")
+                    .accessibilityHint(captureRefusal ?? "Select areas one after another; they combine into one image. Enter or a click finishes.")
+                    // No Stop here: once the session is live the on-screen
+                    // pill owns it (Stop, or Esc from anywhere), so this
+                    // button only ever starts one.
+                    let scrollRefusal = utilities.isScrollCapturing
+                        ? nil : utilities.screenshotRefusal(for: .startScroll)
+                    Button(action: {
+                        controller.hidePalette(immediately: true)
+                        utilities.startScrollCapture()
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "scroll")
+                            Text("Scroll")
+                        }
+                        .font(UXFont.captionEmphasis())
+                        .frame(maxWidth: .infinity)
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 130)
-                .help("Where each added shot lands before you drag it")
-                .accessibilityLabel("Where added shots land")
-                // No Stop here: once the session is live the on-screen pill owns
-                // it (Stop, or Esc from anywhere), so this button only ever
-                // starts one.
-                let scrollRefusal = utilities.isScrollCapturing
-                    ? nil : utilities.screenshotRefusal(for: .startScroll)
-                Button(action: {
-                    controller.hidePalette(immediately: true)
-                    utilities.startScrollCapture()
-                }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "scroll")
-                        Text("Scroll")
+                    .buttonStyle(UXSecondaryButtonStyle())
+                    .disabled(scrollRefusal != nil || utilities.isScrollCapturing)
+                    .accessibilityLabel("Start scrolling capture")
+                    .accessibilityHint(utilities.isScrollCapturing
+                                       ? "A scrolling capture is running. Stop finishes it and keeps the long shot; Escape discards it."
+                                       : (scrollRefusal ?? ScrollCapturePlan.startHint(
+                                            mode: utilities.plannedScrollCaptureMode,
+                                            autoRequested: defaults.scrollAutoScroll)))
+                    let repeatRefusal = utilities.screenshotRefusal(for: .repeatRegion)
+                    Button(action: { utilities.repeatLastRegion() }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.counterclockwise")
+                            Text("Repeat")
+                        }
+                        .font(UXFont.captionEmphasis())
+                        .frame(maxWidth: .infinity)
                     }
-                    .font(UXFont.captionEmphasis())
-                }
-                .buttonStyle(UXSecondaryButtonStyle())
-                .disabled(scrollRefusal != nil || utilities.isScrollCapturing)
-                .accessibilityLabel("Start scrolling capture")
-                .accessibilityHint(utilities.isScrollCapturing
-                                   ? "A scrolling capture is running. Stop finishes it and keeps the long shot; Escape discards it."
-                                   : (scrollRefusal ?? ScrollCapturePlan.startHint(
-                                        mode: utilities.plannedScrollCaptureMode,
-                                        autoRequested: defaults.scrollAutoScroll)))
-                let repeatRefusal = utilities.screenshotRefusal(for: .repeatRegion)
-                Button("Repeat") { utilities.repeatLastRegion() }
                     .buttonStyle(UXSecondaryButtonStyle())
                     .disabled(repeatRefusal != nil)
                     .accessibilityLabel("Repeat last region")
                     .accessibilityHint(repeatRefusal ?? "Captures the last selected region again, no overlay")
+                }
+                .padding(UXSpacing.md)
+                if utilities.isScrollCapturing {
+                    Text(utilities.scrollStatus)
+                        .font(UXFont.caption())
+                        .foregroundColor(UXColors.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, UXSpacing.md)
+                        .padding(.bottom, UXSpacing.md)
+                        .accessibilityLabel("Scrolling capture status: \(utilities.scrollStatus)")
+                }
+                rowDivider
+                // The layout choice belongs to Multi-Snap alone, so it sits
+                // in its card under the buttons, labelled, instead of
+                // floating between them as a fourth button.
+                defaultsRow("Added shots land") {
+                    Picker("", selection: Binding(
+                        get: { addAxis },
+                        set: {
+                            addAxis = $0
+                            AnnotateEditorView.setMultiSnapAxis($0)
+                        }
+                    )) {
+                        ForEach(MultiSnapPlacement.Axis.allCases, id: \.self) { axis in
+                            Text(axis.label).tag(axis)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .labelsHidden()
+                    .frame(width: 124)
+                    .help("Where each added shot lands before you drag it")
+                    .accessibilityLabel("Where added shots land")
+                }
             }
-            .padding(.horizontal, UXSpacing.lg)
-            if utilities.isScrollCapturing {
-                Text(utilities.scrollStatus)
-                    .font(UXType.caption(utilities.textScaleFactor))
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal, UXSpacing.lg)
-                    .accessibilityLabel("Scrolling capture status: \(utilities.scrollStatus)")
-            }
+            .background(RoundedRectangle(cornerRadius: UXRadius.md)
+                .fill(UXColors.surfaceElevated.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: UXRadius.md)
+                .strokeBorder(UXColors.borderSubtle, lineWidth: 0.5))
+        }
+    }
 
-            // Defaults (Tier-3, immediate): what happens when the editor
-            // stays closed, where saves land, editor on/off, first tool.
-            VStack(alignment: .leading, spacing: UXSpacing.xs) {
-                Text("Defaults")
-                    .font(UXType.label(utilities.textScaleFactor))
-                    .foregroundColor(.secondary)
-                HStack(spacing: UXSpacing.sm) {
-                    Text("When editor is off")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Picker("", selection: $defaults.saveAction) {
-                        ForEach(Utilities.ScreenshotSaveAction.allCases, id: \.self) { action in
-                            Text(action.label).tag(action)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(maxWidth: 110)
-                    .accessibilityLabel("Default action without editor")
+    // Defaults (Tier-3, immediate): what happens when the editor stays
+    // closed, where saves land, editor on/off, first tool, who scrolls.
+    // One grouped card, equal rows, inset dividers: the System Settings
+    // grouping CleanShot and Shottr use, in palette tokens.
+    private var defaultsSection: some View {
+        VStack(alignment: .leading, spacing: UXSpacing.sm) {
+            PaneSectionLabel("Defaults")
+            VStack(spacing: 0) {
+                defaultsRow("When editor is off") {
+                    menuPicker(selection: $defaults.saveAction,
+                               options: Utilities.ScreenshotSaveAction.allCases.map { ($0, $0.label) },
+                               accessibilityLabel: "Default action without editor")
                 }
+                rowDivider
                 // Where saved shots go. One folder the user picks from the
-                // Finder, not a three-item list: the default is the Screenshots
-                // folder (~/Pictures/Screenshots, created on use, with
-                // Downloads/Desktop as fallbacks), and "Choose…" replaces it
-                // with any folder on the machine.
-                HStack(spacing: UXSpacing.sm) {
-                    Text("Save to")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text(defaults.destinationName)
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        // Bounded: a deep folder name must not push the button
-                        // off the row.
-                        .frame(maxWidth: 170, alignment: .trailing)
-                        .help(defaults.destinationPath)
-                    Button("Choose…") {
-                        ScreenshotDestination.chooseFolder(current: defaults.destinationFolder) { _ in
-                            defaults.refreshDestination()
+                // Finder, not a three-item list: the default is the
+                // Screenshots folder (~/Pictures/Screenshots, created on
+                // use, with Downloads/Desktop as fallbacks), and "Choose…"
+                // replaces it with any folder on the machine.
+                defaultsRow("Save to") {
+                    HStack(spacing: UXSpacing.sm) {
+                        Text(defaults.destinationName)
+                            .font(UXFont.paneBody())
+                            .foregroundColor(UXColors.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            // Bounded: a deep folder name must not push the
+                            // button off the row.
+                            .frame(maxWidth: 130, alignment: .trailing)
+                            .help(defaults.destinationPath)
+                        Button("Choose…") {
+                            ScreenshotDestination.chooseFolder(current: defaults.destinationFolder) { _ in
+                                defaults.refreshDestination()
+                            }
                         }
+                        .font(UXFont.captionEmphasis())
+                        .foregroundColor(UXColors.ember)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(UXColors.emberSoft))
+                        .overlay(Capsule().strokeBorder(UXColors.ember.opacity(0.3), lineWidth: 0.5))
+                        .buttonStyle(UXPressEffect())
+                        .help("Pick any folder for saved screenshots")
+                        .accessibilityLabel("Choose the folder saved screenshots go into")
+                        .accessibilityValue(defaults.destinationPath)
                     }
-                    .buttonStyle(UXSecondaryButtonStyle())
-                    .help("Pick any folder for saved screenshots")
-                    .accessibilityLabel("Choose the folder saved screenshots go into")
-                    .accessibilityValue(defaults.destinationPath)
                 }
-                HStack(spacing: UXSpacing.sm) {
-                    Text("Open editor on capture")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
+                rowDivider
+                defaultsRow("Open editor on capture") {
                     Toggle("", isOn: $defaults.editorOnCapture)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                    .accessibilityLabel("Open editor on capture")
-                    // Multi-Snap's merge happens on the overlay, so the combined
-                    // image goes through this switch like any other capture. The
-                    // help says so, since a user who turns it off should not have
-                    // to guess what happened to their three shots.
-                    .help("With this off, captures are copied or saved straight away, Multi-Snap's combined shot included.")
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .accessibilityLabel("Open editor on capture")
+                        // Multi-Snap's merge happens on the overlay, so the
+                        // combined image goes through this switch like any
+                        // other capture. The help says so, since a user who
+                        // turns it off should not have to guess what
+                        // happened to their three shots.
+                        .help("With this off, captures are copied or saved straight away, Multi-Snap's combined shot included.")
                 }
-                HStack(spacing: UXSpacing.sm) {
-                    Text("First tool")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Picker("", selection: $defaults.defaultTool) {
-                        ForEach(AnnotTool.allCases, id: \.self) { item in
-                            Text(item.label).tag(item)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(maxWidth: 110)
-                    .accessibilityLabel("Default annotation tool")
+                rowDivider
+                defaultsRow("First tool") {
+                    menuPicker(selection: $defaults.defaultTool,
+                               options: AnnotTool.allCases.map { ($0, $0.label) },
+                               accessibilityLabel: "Default annotation tool")
                 }
-                // The one switch this feature needed. Off is the default and the
-                // mode that needs no permission: you scroll, it captures. On means
-                // the app posts the scroll steps, which takes the page over, so it
-                // is offered rather than assumed.
-                HStack(spacing: UXSpacing.sm) {
-                    Text("Scroll the page for me")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
+                rowDivider
+                // The one switch this feature needed. Off is the default and
+                // the mode that needs no permission: you scroll, it
+                // captures. On means the app posts the scroll steps, which
+                // takes the page over, so it is offered rather than assumed.
+                // Who scrolls is read from the same decision the session
+                // itself makes (plannedScrollCaptureMode): "it scrolls
+                // itself" is only true with the switch on AND the grant.
+                let autoScrolls = utilities.plannedScrollCaptureMode == .auto
+                defaultsRow("Scroll the page for me",
+                            caption: autoScrolls ? "Scrolls the page for you" : "You scroll, it captures") {
                     Toggle("", isOn: $defaults.scrollAutoScroll)
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .labelsHidden()
                         .accessibilityLabel("Scroll the page for me")
-                        .accessibilityHint("Off: you scroll and it captures. On: Utilix scrolls the page itself while it captures, which needs Accessibility.")
-                }
-                HStack(spacing: UXSpacing.sm) {
-                    Text("Scrolling capture")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    // Who scrolls, from the same decision the session itself makes
-                    // (plannedScrollCaptureMode): "it scrolls itself" is only true
-                    // with the switch on AND the grant, and this row used to say it
-                    // whenever the grant existed.
-                    let autoScrolls = utilities.plannedScrollCaptureMode == .auto
-                    Text(autoScrolls ? "Scrolls the page for you" : "You scroll, it captures")
-                        .font(UXType.caption(utilities.textScaleFactor))
-                        .foregroundColor(.secondary)
-                        .accessibilityLabel(autoScrolls
-                                            ? "Scrolling capture: the page scrolls by itself"
-                                            : (canScrollPage
-                                                ? "Scrolling capture: you scroll and Utilix captures"
-                                                : "Scrolling capture: you scroll and Utilix captures, because auto-scroll is off or Accessibility is not granted"))
+                        .accessibilityHint(autoScrolls
+                                           ? "Scrolling capture: the page scrolls by itself"
+                                           : (canScrollPage
+                                               ? "Off: you scroll and it captures. On: Utilix scrolls the page itself while it captures, which needs Accessibility."
+                                               : "Off: you scroll and it captures. Auto-scroll also needs Accessibility."))
                 }
             }
-            .padding(.horizontal, UXSpacing.lg)
+            .background(RoundedRectangle(cornerRadius: UXRadius.md)
+                .fill(UXColors.surfaceElevated.opacity(0.55)))
+            .overlay(RoundedRectangle(cornerRadius: UXRadius.md)
+                .strokeBorder(UXColors.borderSubtle, lineWidth: 0.5))
         }
-        .padding(.bottom, UXSpacing.sm)
-        .onAppear { canScrollPage = AccessibilityPermission.isEffectivelyTrusted() }
     }
-}
 
+    /// One defaults row: label (plus optional quiet caption) left, control
+    /// right, same height every row so the card reads as one list.
+    private func defaultsRow<Control: View>(_ label: String,
+                                            caption: String? = nil,
+                                            @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: UXSpacing.sm) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(UXFont.paneBody())
+                    .foregroundColor(UXColors.textPrimary)
+                    .lineLimit(1)
+                if let caption {
+                    Text(caption)
+                        .font(UXFont.micro())
+                        .foregroundColor(UXColors.textTertiary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: UXSpacing.md)
+            control()
+        }
+        .padding(.horizontal, UXSpacing.md)
+        .frame(minHeight: caption == nil ? 34 : 40)
+    }
+
+    private var rowDivider: some View {
+        Rectangle()
+            .fill(UXColors.borderSubtle)
+            .frame(height: 0.5)
+            .padding(.leading, UXSpacing.md)
+    }
+
+    /// The one menu control in this pane: fixed width, small, palette
+    /// tint instead of the system-blue chevron pill the pane shipped with.
+    private func menuPicker<Value: Hashable>(selection: Binding<Value>,
+                                             options: [(Value, String)],
+                                             accessibilityLabel: String) -> some View {
+        Picker("", selection: selection) {
+            ForEach(options, id: \.0) { option in
+                Text(option.1).tag(option.0)
+            }
+        }
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .labelsHidden()
+        .tint(UXColors.textSecondary)
+        .frame(width: 124)
+        .accessibilityLabel(accessibilityLabel)
+    }
 struct ScreenshotPopoverView: View {
     @ObservedObject var utilities: Utilities
     let popover: NSPopover
