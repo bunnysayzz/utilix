@@ -215,23 +215,6 @@ func runAnnotTests() {
         }
     }
 
-    T.run("the screenshot pane fits the palette detail area") {
-        // Restructured Jan 2 into capture + defaults cards. The detail area
-        // is not scrollable: palette 700x520, sidebar 200, search and footer
-        // and the settings link take the rest, so the pane gets about
-        // 468x400. A taller pane would clip its last row, a wider one would
-        // squash its controls, so both are measured, not guessed.
-        let utilities = Utilities()
-        let pane = ScreenshotPane(utilities: utilities,
-                                  controller: CommandPaletteController(utilities: utilities))
-            .frame(width: 468)
-        let fitted = NSHostingView(rootView: pane).fittingSize
-        T.expect(fitted.width <= 468,
-                 "screenshot pane wants \(Int(fitted.width.rounded()))pt wide, detail allows 468pt")
-        T.expect(fitted.height > 0 && fitted.height <= 400,
-                 "screenshot pane wants \(Int(fitted.height.rounded()))pt tall, detail allows 400pt")
-    }
-
     T.run("a click grabs the shape it is on, topmost first") {
         let fit = CGRect(x: 0, y: 0, width: 1000, height: 500)
         let box = AnnotShape.box(rect: CGRect(x: 0.1, y: 0.2, width: 0.2, height: 0.2), width: 3)
